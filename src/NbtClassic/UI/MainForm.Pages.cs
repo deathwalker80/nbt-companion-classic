@@ -1,0 +1,639 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Windows.Forms;
+using NbtClassic.Core;
+
+namespace NbtClassic.UI
+{
+    public sealed partial class MainForm
+    {
+        // connection
+        private TextBox _tHost = null!;
+        private TextBox _tPassword = null!;
+        private TextBox _connectInfo = null!;
+        private string _password = "";
+
+        // ssh
+        private Label _lPorts = null!;
+        private ComboBox _cbDrive = null!;
+        private TextBox _tBin = null!;
+        private TextBox _tNumber = null!;
+
+        // android auto
+        private ListView _relList = null!;
+        private TextBox _relNotes = null!;
+        private CheckBox _cPre = null!;
+        private TextBox _tGateway = null!;
+        private Label _lInstalled = null!;
+
+        // diagnostics
+        private Label _lDiag = null!;
+
+        /// <summary>Rows of a page: share 0 = as tall as the content, otherwise a share of the free height.</summary>
+        private static TableLayoutPanel Grid(params (Control control, float share)[] rows)
+        {
+            var t = new TableLayoutPanel { ColumnCount = 1, RowCount = rows.Length, BackColor = Theme.Panel };
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            for (int i = 0; i < rows.Length; i++)
+            {
+                t.RowStyles.Add(rows[i].share <= 0 ? new RowStyle(SizeType.AutoSize) : new RowStyle(SizeType.Percent, rows[i].share));
+                Control c = rows[i].control is TextBox || rows[i].control is ListView ? new Frame(rows[i].control) : rows[i].control;
+                c.Dock = DockStyle.Fill;
+                if (c is Frame)
+                {
+                    c.Margin = new Padding(0, 2, 0, 8);
+                }
+                t.Controls.Add(c, 0, i);
+            }
+            return t;
+        }
+
+        private Button Act(string text, Action onClick, bool primary = false)
+        {
+            Button b = Theme.Button(text, primary);
+            b.Click += (s, e) => onClick();
+            return b;
+        }
+
+        /// <summary>Label of a form row, vertically centred on its field, bold.</summary>
+        private static Label FormLabel(string text)
+        {
+            Label l = Theme.Label(text, Theme.Bold, Theme.Dim);
+            l.Anchor = AnchorStyles.Left;
+            l.Margin = new Padding(0, 0, 18, 8);
+            return l;
+        }
+
+        private static TextBox Output()
+        {
+            TextBox t = Theme.TextBox(true, true);
+            t.ReadOnly = true;
+            t.BackColor = Theme.Back;
+            return t;
+        }
+
+        private static Label Note(string text)
+        {
+            Label l = Theme.Label(text, Theme.Body, Theme.Dim);
+            l.MaximumSize = new Size(880, 0);
+            return l;
+        }
+
+        // ================================================================== 1. connection
+
+        private Panel PageConnect()
+        {
+            _tHost = Theme.TextBox();
+            _tHost.Width = 220;
+            _tHost.Text = _settings.Host.Length > 0 ? _settings.Host : DiagNet.DefaultHost;
+            _tPassword = Theme.TextBox();
+            _tPassword.Width = 220;
+            _tPassword.UseSystemPasswordChar = true;
+            _tPassword.Text = _password.Length > 0 ? _password : Nbt.DefaultPassword;
+            _connectInfo = Output();
+
+            var form = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, BackColor = Theme.Panel };
+            form.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            form.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            form.Controls.Add(FormLabel(L.T("Indirizzo della testata", "Head unit address")), 0, 0);
+            form.Controls.Add(Row(_tHost, Theme.Label(L.T("predefinito 169.254.199.99, modificabile; porta 22, se chiusa la 31 (chiavetta)",
+                "default 169.254.199.99, editable; port 22, if closed port 31 (stick)"), Theme.Small, Theme.Dim)), 1, 0);
+            form.Controls.Add(FormLabel(L.T("Password root", "root password")), 0, 1);
+            form.Controls.Add(Row(_tPassword, Theme.Label(L.T("predefinita NBT / NBT EVO, modificabile; mai salvata ne' scritta nei log",
+                "NBT / NBT EVO default, editable; never saved nor written to the logs"), Theme.Small, Theme.Dim)), 1, 1);
+
+            Control content = Grid((form, 0), (Theme.Label(L.T("Esito", "Result"), Theme.Bold, Theme.Dim), 0), (_connectInfo, 100));
+            return Page(null, Theme.Text, L.T("Collegamento", "Connection"),
+                L.T("Cavo ENET dall'OBD al PC, scheda di rete con indirizzo 169.254.x.x, quadro acceso. L'app trova l'auto (telaio), controlla le porte SSH 22 e 31, entra come root e legge che testata e' (NBT originale o NBT EVO), versione software, orologio e cosa c'e' installato. Col cavo inserito si collega da sola.",
+                    "ENET cable from the OBD port to the PC, network adapter with a 169.254.x.x address, ignition on. The app finds the car (VIN), checks SSH ports 22 and 31, logs in as root and reads which head unit it is (original NBT or NBT EVO), software version, clock and what is installed. With the cable in it connects by itself."),
+                content,
+                Act(L.T("Cerca la testata", "Find the head unit"), DoFind),
+                Act(L.T("Collega", "Connect"), DoConnect, true),
+                Act(L.T("Scollega", "Disconnect"), DoDisconnect));
+        }
+
+        private void DoFind()
+        {
+            RunTask(L.T("Ricerca della testata", "Head unit search"), () => FindUnit(Ui(() => _tHost.Text)), false);
+        }
+
+        private SshEndpoint? FindUnit(string configured)
+        {
+            List<System.Net.IPAddress> ll = DiagNet.LinkLocalAddresses();
+            if (ll.Count == 0)
+            {
+                throw new StepException(L.T("Nessuna scheda di rete con indirizzo 169.254.x.x: collega il cavo ENET e aspetta che Windows assegni l'indirizzo.",
+                    "No network adapter with a 169.254.x.x address: plug the ENET cable and wait for Windows to assign the address."));
+            }
+            Log.Write(L.T("Schede 169.254: ", "169.254 adapters: ") + string.Join(", ", ll));
+            string h22 = DiagNet.FindPort(configured, DiagNet.SshPort, 1500) ?? "";
+            string h31 = DiagNet.FindPort(configured, DiagNet.UsbSshPort, 1500) ?? "";
+            _port22 = h22.Length > 0;
+            _port31 = h31.Length > 0;
+            string nbtHost = h22.Length > 0 ? h22 : h31.Length > 0 ? h31 : DiagNet.DefaultHost;
+            _disc = DiagNet.Discover(3000, nbtHost);
+            Log.Write(_disc != null
+                ? L.T("Risposta HSFZ dal gateway ", "HSFZ answer from the gateway ") + _disc.Gateway + L.T(", telaio ", ", VIN ") + (_disc.Vin.Length > 0 ? _disc.Vin : "-")
+                : L.T("Nessuna risposta HSFZ sulla porta 6811 (quadro spento, cavo o scheda di rete?)", "No HSFZ answer on port 6811 (ignition off, cable or network adapter?)"));
+            Log.Write("SSH 22: " + (_port22 ? L.T("aperta su ", "open on ") + h22 : L.T("chiusa", "closed")) + "  |  SSH 31: " + (_port31 ? L.T("aperta su ", "open on ") + h31 : L.T("chiusa", "closed")));
+            SshEndpoint? ep = _port22 ? new SshEndpoint { Host = h22, Port = 22 } : _port31 ? new SshEndpoint { Host = h31, Port = 31 } : null;
+            string text = L.T("Telaio: ", "VIN: ") + (_disc != null && _disc.Vin.Length > 0 ? _disc.Vin : "-") + "\r\n"
+                + L.T("Gateway HSFZ: ", "HSFZ gateway: ") + (_disc?.Gateway ?? "-") + "\r\n"
+                + "SSH 22: " + (_port22 ? L.T("aperta", "open") : L.T("chiusa", "closed")) + "\r\n"
+                + "SSH 31: " + (_port31 ? L.T("aperta (chiavetta inserita)", "open (stick in)") : L.T("chiusa", "closed")) + "\r\n"
+                + (ep == null ? L.T("SSH chiuso: vedi la pagina 2.\r\n", "SSH closed: see page 2.\r\n") : "");
+            Ui(() => _connectInfo.Text = text);
+            Ui(() =>
+            {
+                if (_disc != null && _tNumber.Text.Length == 0)
+                {
+                    _tNumber.Text = SshUnlock.NumberFromVin(_disc.Vin);
+                }
+                return 0;
+            });
+            RefreshState();
+            return ep;
+        }
+
+        private void DoConnect()
+        {
+            // a manual connection also switches the automatic one back on
+            _autoOff = false;
+            ConnectTo(false);
+        }
+
+        /// <summary>Connection with the address and password of page 1; auto = started by the automatic connection.</summary>
+        private void ConnectTo(bool auto)
+        {
+            string configured = _tHost.Text.Trim();
+            string pw = _tPassword.Text;
+            if (!auto)
+            {
+                _settings.Host = configured;
+                _settings.Save();
+            }
+            RunTask(auto ? L.T("Collegamento automatico", "Automatic connection") : L.T("Collegamento", "Connection"), () =>
+            {
+                SshEndpoint ep = FindUnit(configured)
+                    ?? throw new StepException(L.T("SSH chiuso (porte 22 e 31): vedi la pagina 2.", "SSH closed (ports 22 and 31): see page 2."));
+                _nbt?.Dispose();
+                _nbt = null;
+                try
+                {
+                    _nbt = Nbt.Connect(ep.Host, ep.Port, pw);
+                }
+                catch (StepException ex) when (ex.AuthRejected)
+                {
+                    // never retried by itself with a refused password: the user corrects it and presses Connect
+                    _autoOff = true;
+                    throw new StepException(ex.Message + L.T(" Collegamento automatico fermato: correggi la password e premi \"Collega\".",
+                        " Automatic connection stopped: correct the password and press \"Connect\"."));
+                }
+                _password = pw;
+                _unit = UnitInfo.Read(_nbt);
+                _installed = AaInstaller.ReadInstalled(_nbt);
+                string info = Ui(() => _connectInfo.Text)
+                    + L.T("Collegato come root a ", "Logged in as root on ") + ep + (ep.Port == DiagNet.UsbSshPort ? L.T(" (porta della chiavetta: vale finche' resta inserita)", " (stick port: works while it stays in)") : "") + "\r\n"
+                    + L.T("Sistema: ", "System: ") + _unit.System + " " + _unit.Machine + "\r\n"
+                    + L.T("Testata: ", "Head unit: ") + _unit.Family + "\r\n"
+                    + L.T("Versione NBT: ", "NBT version: ") + (_unit.NbtVersion.Length > 0 ? _unit.NbtVersion : L.T("non nel log di sistema (dopo un riavvio c'e')", "not in the system log (it is there after a restart)")) + "\r\n"
+                    + L.T("Versione HMI: ", "HMI version: ") + (_unit.HmiVersion.Length > 0 ? _unit.HmiVersion : "?") + "\r\n"
+                    + L.T("Orologio: ", "Clock: ") + _unit.Clock + (_unit.ClockWrong ? L.T("  <- SBAGLIATO: imposta data e ora in iDrive", "  <- WRONG: set date and time in iDrive") : "") + "\r\n"
+                    + "Android Auto / CarPlay: " + _installed.Summary() + "\r\n"
+                    + (_unit.IsEvo ? L.T("ATTENZIONE: questa e' una NBT EVO. Questa app e' per l'NBT originale: per le NBT EVO usa NBT Companion.\r\n",
+                        "WARNING: this is an NBT EVO. This app is for the original NBT: for NBT EVO use NBT Companion.\r\n") : "")
+                    + (_installed.NbtAadPresent ? L.T("ATTENZIONE: c'e' anche NbtAad (NBT-AAD): non farli girare insieme.\r\n", "WARNING: NbtAad (NBT-AAD) is also there: do not run both at once.\r\n") : "");
+                Ui(() => _connectInfo.Text = info);
+            }, false, !auto);
+        }
+
+        private void DoDisconnect()
+        {
+            if (_nbt == null)
+            {
+                return;
+            }
+            Nbt nbt = _nbt;
+            // after a manual disconnection the app does not connect again by itself (until "Connect" or a new cable link)
+            _autoOff = true;
+            RunTask(L.T("Scollegamento", "Disconnection"), () =>
+            {
+                nbt.Dispose();
+                _nbt = null;
+                _unit = null;
+                Log.Write(L.T("Scollegato.", "Disconnected."));
+            });
+        }
+
+        // ================================================================== 2. ssh
+
+        private Panel PageSsh()
+        {
+            _lPorts = Theme.Label(L.T("Porte: non controllate", "Ports: not checked"), Theme.Bold, Theme.Dim);
+            TextBox steps = Theme.TextBox(true);
+            steps.ReadOnly = true;
+            steps.BackColor = Theme.Back;
+            steps.Text = L.T(
+                "L'NBT di fabbrica non accetta l'SSH. Via documentata senza smontare la testata (guida \"Enable SSH\" di Bimmerfest, provata dal suo autore su NBT ID4 fino ai livelli 2018):\n" +
+                "1. Un file UPDxxxxx.bin generato da HU Tool (Patching -> NBT-SSH -> Generate). HU Tool e' un programma chiuso di terzi: l'app NON lo contiene e NON genera il file.\n" +
+                "2. \"Prepara chiavetta\": copia quel file su una chiavetta FAT32 vuota col nome UPD + 5 cifre (proposte: le ultime 5 del telaio) e lo rilegge.\n" +
+                "3. In auto, quadro acceso, cavo ENET collegato: chiavetta nella USB, iDrive -> Impostazioni -> Aggiornamento software -> Aggiorna software. Finisce con un errore: e' normale.\n" +
+                "4. Con la chiavetta inserita l'SSH risponde sulla porta 31: l'app si collega da sola (stessa password).\n" +
+                "5. \"Rendi SSH permanente\": in sysetshell connect / login Diagnose / setk SYS_DEBUG=0x01 / store / exit. Ogni riga parte solo dopo il prompt syset:>; a qualsiasi risposta anomala si ferma prima di store.\n" +
+                "6. Togli la chiavetta, scollega i cavi, chiudi l'auto e lasciala andare a riposo. Alla riaccensione l'SSH risponde sulla porta 22.\n" +
+                "Chiusura dell'SSH: NON disponibile (per l'NBT originale non c'e' una procedura documentata). Si fa tutto a tuo rischio: la modifica cambia la configurazione della testata.",
+                "The stock NBT does not accept SSH. Documented way without opening the head unit (Bimmerfest \"Enable SSH\" guide, tested by its author on NBT ID4 up to 2018 levels):\n" +
+                "1. A file UPDxxxxx.bin made by HU Tool (Patching -> NBT-SSH -> Generate). HU Tool is a closed third-party program: the app does NOT contain it and does NOT make the file.\n" +
+                "2. \"Prepare stick\": copies that file to an empty FAT32 stick named UPD + 5 digits (proposed: the last 5 of the VIN) and reads it back.\n" +
+                "3. In the car, ignition on, ENET cable in: stick in the USB port, iDrive -> Settings -> Software update -> Update software. It ends with an error: that is normal.\n" +
+                "4. While the stick is in, SSH answers on port 31: the app connects by itself (same password).\n" +
+                "5. \"Make SSH permanent\": in sysetshell connect / login Diagnose / setk SYS_DEBUG=0x01 / store / exit. Each line is sent only after the syset:> prompt; on any unexpected answer it stops before store.\n" +
+                "6. Remove the stick, unplug the cables, lock the car and let it go to sleep. When it wakes up SSH answers on port 22.\n" +
+                "Closing SSH: NOT available (there is no documented procedure for the original NBT). Everything at your own risk: the change alters the head unit's configuration.").Replace("\n", "\r\n");
+
+            _cbDrive = Theme.Combo();
+            _cbDrive.Width = 320;
+            _tBin = Theme.TextBox();
+            _tBin.Width = 420;
+            _tBin.ReadOnly = true;
+            _tNumber = Theme.TextBox();
+            _tNumber.Width = 80;
+            _tNumber.MaxLength = 5;
+            var browse = Theme.Button(L.T("Scegli...", "Choose..."));
+            browse.Click += (s, e) =>
+            {
+                using var d = new OpenFileDialog { Filter = "UPD .bin|*.bin|*.*|*.*", Title = L.T("File UPDxxxxx.bin generato da HU Tool", "UPDxxxxx.bin file made by HU Tool") };
+                if (d.ShowDialog(this) == DialogResult.OK)
+                {
+                    _tBin.Text = d.FileName;
+                }
+            };
+            var refresh = Theme.Button(L.T("Aggiorna", "Refresh"));
+            refresh.Click += (s, e) => FillDrives();
+            var form = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, BackColor = Theme.Panel };
+            form.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            form.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            form.Controls.Add(FormLabel(L.T("File .bin", ".bin file")), 0, 0);
+            form.Controls.Add(Row(_tBin, browse), 1, 0);
+            form.Controls.Add(FormLabel(L.T("Chiavetta", "Stick")), 0, 1);
+            form.Controls.Add(Row(_cbDrive, refresh, Theme.Label(L.T("FAT32 e vuota; l'app non formatta e non cancella", "FAT32 and empty; the app never formats or deletes"), Theme.Small, Theme.Dim)), 1, 1);
+            form.Controls.Add(FormLabel(L.T("Numero (5 cifre)", "Number (5 digits)")), 0, 2);
+            form.Controls.Add(Row(_tNumber, Theme.Label(L.T("nome del file: UPD + numero + .bin", "file name: UPD + number + .bin"), Theme.Small, Theme.Dim)), 1, 2);
+            FillDrives();
+
+            Control content = Grid((_lPorts, 0), (form, 0), (steps, 100));
+            return Page(L.T("In sviluppo", "Under development"), Theme.Warn, L.T("SSH: apertura", "SSH: opening"),
+                L.T("Apertura dell'SSH sull'NBT originale con la chiavetta e passo finale automatico. Nessuna parte e' stata ancora provata in auto con questa app.",
+                    "Opening SSH on the original NBT with the stick, and the final step done by the app. No part has been tried in a car with this app yet."),
+                content,
+                Act(L.T("Controlla porte", "Check ports"), DoCheckPorts),
+                Act(L.T("Prepara chiavetta", "Prepare stick"), DoPrepareStick),
+                Act(L.T("Rendi SSH permanente", "Make SSH permanent"), DoMakePermanent, true));
+        }
+
+        private void FillDrives()
+        {
+            _cbDrive.Items.Clear();
+            foreach (SshUnlock.StickDrive d in SshUnlock.RemovableDrives())
+            {
+                _cbDrive.Items.Add(d);
+            }
+            if (_cbDrive.Items.Count > 0)
+            {
+                _cbDrive.SelectedIndex = 0;
+            }
+        }
+
+        private void DoCheckPorts()
+        {
+            RunTask(L.T("Controllo delle porte SSH", "SSH port check"), () => FindUnit(Ui(() => _tHost.Text)), false);
+        }
+
+        private void DoPrepareStick()
+        {
+            var drive = _cbDrive.SelectedItem as SshUnlock.StickDrive;
+            string bin = _tBin.Text.Trim();
+            string number = _tNumber.Text.Trim();
+            if (drive == null)
+            {
+                Warn(L.T("Nessuna chiavetta: inseriscila e premi \"Aggiorna\".", "No stick: plug it in and press \"Refresh\"."));
+                return;
+            }
+            if (bin.Length == 0)
+            {
+                Warn(L.T("Scegli prima il file .bin generato da HU Tool.", "Choose the .bin file made by HU Tool first."));
+                return;
+            }
+            if (!Confirm(L.T("Copio ", "Copy ") + Path.GetFileName(bin) + L.T(" sulla chiavetta ", " to the stick ") + drive + L.T(" come UPD", " as UPD") + number
+                + L.T(".bin?\n\nIl file e' di terzi: l'app non puo' verificarne il contenuto.", ".bin?\n\nThe file is third-party: the app cannot check its content.")))
+            {
+                return;
+            }
+            RunTask(L.T("Preparazione della chiavetta", "Stick preparation"), () => SshUnlock.PrepareStick(drive, bin, number), false);
+        }
+
+        private void DoMakePermanent()
+        {
+            if (_nbt == null || !_nbt.Connected || _nbt.Port != DiagNet.UsbSshPort)
+            {
+                Warn(L.T("Serve il collegamento sulla porta 31 (chiavetta inserita, passi 3-4). Ora: ", "The connection on port 31 is needed (stick in, steps 3-4). Now: ")
+                    + (_nbt != null && _nbt.Connected ? L.T("collegato sulla porta ", "connected on port ") + _nbt.Port : L.T("non collegato", "not connected")) + ".");
+                return;
+            }
+            if (_unit != null && (_unit.IsEvo || !_unit.IsQnx))
+            {
+                Warn(L.T("Questa non e' un'NBT originale: passo non eseguito.", "This is not an original NBT: step not run."));
+                return;
+            }
+            if (!ConfirmWord(L.T("Scrivo nella configurazione della testata SYS_DEBUG=0x01 con sysetshell (connect, login Diagnose, setk, store). " +
+                    "Dopo il riposo dell'auto l'SSH resta aperto sulla porta 22. L'app NON puo' richiuderlo: per l'NBT originale non c'e' una procedura documentata. " +
+                    "Questo passo con questa app non e' ancora stato provato in auto.",
+                    "I write SYS_DEBUG=0x01 into the head unit's configuration with sysetshell (connect, login Diagnose, setk, store). " +
+                    "After the car has slept SSH stays open on port 22. The app can NOT close it again: there is no documented procedure for the original NBT. " +
+                    "This step with this app has not been tried in a car yet."),
+                    L.T("APRI", "OPEN")))
+            {
+                return;
+            }
+            Nbt nbt = _nbt;
+            RunTask(L.T("SSH permanente", "Permanent SSH"), () => SshUnlock.MakePermanent(nbt));
+        }
+
+        // ================================================================== 3. android auto
+
+        private Panel PageAa()
+        {
+            _relList = Theme.List();
+            _relList.Columns.Add(L.T("Versione", "Version"), 150);
+            _relList.Columns.Add(L.T("Data", "Date"), 130);
+            _relList.Columns.Add(L.T("Tipo", "Type"), 110);
+            _relList.Columns.Add(L.T("Installer", "Installer"), 200);
+            _relList.SelectedIndexChanged += (s, e) =>
+            {
+                GhRelease? r = SelectedRelease();
+                _relNotes.Text = r == null ? "" : r.Name + "\r\n\r\n" + r.Body.Replace("\r\n", "\n").Replace("\n", "\r\n");
+            };
+            _relNotes = Output();
+            _cPre = Theme.Check(L.T("Mostra le pre-release (al 30/11/2026 tutte le pubblicazioni sono pre-release)", "Show pre-releases (on 30/11/2026 every publication is a pre-release)"), _settings.ShowPrereleases);
+            _cPre.CheckedChanged += (s, e) =>
+            {
+                _settings.ShowPrereleases = _cPre.Checked;
+                _settings.Save();
+                FillReleaseList();
+            };
+            _tGateway = Theme.TextBox();
+            _tGateway.Width = 180;
+            var search = Theme.Button(L.T("Cerca", "Search"));
+            search.Click += (s, e) => RunTask(L.T("Ricerca del gateway", "Gateway search"), () =>
+            {
+                string host = _nbt?.Host ?? DiagNet.DefaultHost;
+                string g = AaInstaller.FindGateway(host);
+                Log.Write(g.Length > 0 ? L.T("Gateway trovato: ", "Gateway found: ") + g : L.T("Nessun gateway trovato: cavo inserito e quadro acceso? Si puo' scrivere a mano.", "No gateway found: cable in and ignition on? It can be written by hand."));
+                if (g.Length > 0)
+                {
+                    Ui(() => _tGateway.Text = g);
+                }
+            }, false);
+            _actions.Add(search);
+            _lInstalled = Theme.Label("", Theme.Bold, Theme.Dim);
+            var gw = Row(FormLabel(L.T("Gateway (per \"Riavvia NBT\")", "Gateway (for \"Restart NBT\")")), _tGateway, search,
+                Theme.Label(L.T("vuoto = lo cerca l'app", "empty = the app searches it"), Theme.Small, Theme.Dim));
+            Control content = Grid((_lInstalled, 0), (_cPre, 0), (_relList, 45), (_relNotes, 55), (gw, 0));
+            return Page(L.T("Terze parti, pre-release", "Third party, pre-release"), Theme.Warn, "Android Auto / CarPlay (JayJay3071)",
+                L.T("Pacchetto di JayJay3071/nbt-android-auto (Android Auto e CarPlay via USB per l'NBT originale; parti di valinet e di NBT-AAD). L'app scarica lo zip della release su questo PC, controlla SHA-256 di GitHub, SHA256SUMS e ogni file del manifest, poi lo installa con la stessa procedura del suo installer: solo in NbtAndroidAutoRT e Plugins/NbtAndroidAuto, ogni file scritto, riletto e solo dopo rinominato. Secondo l'autore e' provato su una sola auto (BMW F07 2014). Dopo l'installazione serve un riavvio della testata.",
+                    "Package of JayJay3071/nbt-android-auto (Android Auto and CarPlay over USB for the original NBT; parts by valinet and NBT-AAD). The app downloads the release zip onto this PC, checks GitHub's SHA-256, SHA256SUMS and every file of the manifest, then installs it with the same procedure as its installer: only in NbtAndroidAutoRT and Plugins/NbtAndroidAuto, every file written, read back and only then renamed. According to the author it is tested on one car only (BMW F07 2014). A restart of the head unit is needed after installing."),
+                content,
+                Act(L.T("Aggiorna elenco", "Refresh list"), () => RunTask(L.T("Elenco delle release", "Release list"), LoadReleases, false)),
+                Act(L.T("Installa / aggiorna", "Install / update"), DoInstall, true),
+                Act(L.T("Rimuovi", "Uninstall"), DoUninstall),
+                Act(L.T("Riavvia NBT", "Restart NBT"), DoRestart),
+                Act(L.T("Crediti", "Credits"), ShowCredits));
+        }
+
+        private GhRelease? SelectedRelease()
+        {
+            return _relList.SelectedItems.Count > 0 ? _relList.SelectedItems[0].Tag as GhRelease : null;
+        }
+
+        private void FillReleaseList()
+        {
+            if (_relList == null || _relList.IsDisposed)
+            {
+                return;
+            }
+            string? keep = SelectedRelease()?.Tag;
+            _relList.BeginUpdate();
+            _relList.Items.Clear();
+            foreach (GhRelease r in _releases.Where(x => _cPre.Checked || !x.Prerelease))
+            {
+                var it = new ListViewItem(r.Tag) { Tag = r };
+                it.SubItems.Add(r.Published.ToLocalTime().ToString("yyyy-MM-dd HH:mm"));
+                it.SubItems.Add(r.Prerelease ? "pre-release" : "release");
+                it.SubItems.Add(AaPackage.ZipAsset(r)?.Name ?? "-");
+                _relList.Items.Add(it);
+            }
+            _relList.EndUpdate();
+            ListViewItem? sel = _relList.Items.Cast<ListViewItem>().FirstOrDefault(i => ((GhRelease)i.Tag!).Tag == keep) ?? (_relList.Items.Count > 0 ? _relList.Items[0] : null);
+            if (sel != null)
+            {
+                sel.Selected = true;
+            }
+        }
+
+        private void DoInstall()
+        {
+            GhRelease? rel = SelectedRelease();
+            if (rel == null)
+            {
+                Warn(L.T("Scegli una versione dall'elenco (se e' vuoto: \"Aggiorna elenco\").", "Choose a version from the list (if empty: \"Refresh list\")."));
+                return;
+            }
+            string gateway;
+            try
+            {
+                gateway = AaInstaller.CheckedGateway(_tGateway.Text);
+            }
+            catch (StepException ex)
+            {
+                Warn(ex.Message);
+                return;
+            }
+            if (_unit != null && _unit.IsEvo)
+            {
+                Warn(L.T("La testata collegata e' una NBT EVO: questo pacchetto e' solo per l'NBT originale.", "The connected head unit is an NBT EVO: this package is for the original NBT only."));
+                return;
+            }
+            string now = _installed != null ? _installed.Summary() : L.T("non letto", "not read");
+            if (!Confirm(L.T("Installo ", "Install ") + rel.Tag + (rel.Prerelease ? " (pre-release)" : "") + L.T(" sulla testata?\n\nOra: ", " on the head unit?\n\nNow: ") + now
+                + L.T("\n\nSoftware di terzi provato dal suo autore su una sola auto. Scrive solo nelle due cartelle del pacchetto; si toglie con \"Rimuovi\".",
+                    "\n\nThird-party software tried by its author on one car only. It writes only in the two package folders; \"Uninstall\" removes it.")))
+            {
+                return;
+            }
+            RunTask(L.T("Installazione di ", "Install of ") + rel.Tag, () =>
+            {
+                AaPackage pkg = AaPackage.Download(rel);
+                if (!pkg.InstallerKnown && !_settings.ApprovedInstallers.Contains(pkg.InstallerSha256))
+                {
+                    bool ok = Ui(() => ConfirmWord(L.T("La release ", "Release ") + rel.Tag + L.T(" ha un installer diverso da quelli che questa versione dell'app riproduce (sha256 ", " has an installer that differs from the ones this app version reproduces (sha256 ")
+                        + pkg.InstallerSha256.Substring(0, 16) + L.T("...). Potrebbe richiedere passi nuovi che l'app non fa. Leggi le note della release; in dubbio usa l'installer ufficiale della release.",
+                            "...). It may need new steps the app does not do. Read the release notes; when in doubt use the release's official installer."),
+                        L.T("APPROVA", "APPROVE")));
+                    if (!ok)
+                    {
+                        throw new StepException(L.T("Installer nuovo non approvato: niente e' stato scritto sulla testata.", "New installer not approved: nothing was written to the head unit."));
+                    }
+                    _settings.ApprovedInstallers.Add(pkg.InstallerSha256);
+                    _settings.Save();
+                    Log.Write(L.T("Installer approvato dall'utente: ", "Installer approved by the user: ") + pkg.InstallerSha256);
+                }
+                if (_installed != null && _installed.Version.Length > 0 && CompareVersions(pkg.Version, _installed.Version) < 0)
+                {
+                    bool down = Ui(() => Confirm(L.T("Sulla testata c'e' la ", "The head unit has ") + _installed.Version + L.T(", piu' nuova di ", ", newer than ") + pkg.Version
+                        + L.T(". Tornare indietro lascia sulla testata i file che la versione vecchia non ha (come fa l'installer ufficiale). Procedo?",
+                            ". Going back leaves on the head unit the files the old version does not have (as the official installer does). Go on?")));
+                    if (!down)
+                    {
+                        throw new StepException(L.T("Annullato: niente e' stato scritto.", "Cancelled: nothing was written."));
+                    }
+                }
+                AaInstaller.Install(_nbt!, pkg, gateway);
+                _installed = AaInstaller.ReadInstalled(_nbt!);
+                if (pkg.Permission.Length > 0)
+                {
+                    Log.Write(Credits(pkg.Permission));
+                }
+                bool restart = _installed.ResetTool && Ui(() => Confirm(L.T("Installato. La voce del menu compare solo dopo un riavvio della testata. Riavvio ora con nbt_reset (schermo nero, radio e navigazione via per circa un minuto)?",
+                    "Installed. The menu entry appears only after a restart of the head unit. Restart now with nbt_reset (black screen, radio and navigation gone for about a minute)?")));
+                if (restart)
+                {
+                    AaInstaller.Restart(_nbt!, gateway);
+                }
+            });
+        }
+
+        /// <summary>Compares dotted versions number by number (2026.11.24.2 &gt; 2026.11.24).</summary>
+        private static int CompareVersions(string a, string b)
+        {
+            int[] x = a.Split('.').Select(p => int.TryParse(p, out int n) ? n : 0).ToArray();
+            int[] y = b.Split('.').Select(p => int.TryParse(p, out int n) ? n : 0).ToArray();
+            for (int i = 0; i < Math.Max(x.Length, y.Length); i++)
+            {
+                int c = (i < x.Length ? x[i] : 0).CompareTo(i < y.Length ? y[i] : 0);
+                if (c != 0)
+                {
+                    return c;
+                }
+            }
+            return 0;
+        }
+
+        private void DoUninstall()
+        {
+            if (!Confirm(L.T("Tolgo Android Auto / CarPlay dalla testata? Ferma il servizio e cancella le due cartelle del pacchetto (NbtAndroidAutoRT e Plugins/NbtAndroidAuto), nient'altro.",
+                "Remove Android Auto / CarPlay from the head unit? It stops the service and deletes the two package folders (NbtAndroidAutoRT and Plugins/NbtAndroidAuto), nothing else.")))
+            {
+                return;
+            }
+            RunTask(L.T("Rimozione", "Uninstall"), () =>
+            {
+                AaInstaller.Uninstall(_nbt!);
+                _installed = AaInstaller.ReadInstalled(_nbt!);
+            });
+        }
+
+        private void DoRestart()
+        {
+            string gateway;
+            try
+            {
+                gateway = AaInstaller.CheckedGateway(_tGateway.Text);
+            }
+            catch (StepException ex)
+            {
+                Warn(ex.Message);
+                return;
+            }
+            if (!Confirm(L.T("Riavvio la testata ora? Usa nbt_reset del pacchetto (UDS 11 01 tramite il gateway, prima una prova a vuoto). Schermo nero, radio e navigazione via per circa un minuto. Mai /sbin/shutdown.",
+                "Restart the head unit now? It uses nbt_reset of the package (UDS 11 01 through the gateway, a dry run first). Black screen, radio and navigation gone for about a minute. Never /sbin/shutdown.")))
+            {
+                return;
+            }
+            RunTask(L.T("Riavvio della testata", "Head unit restart"), () => AaInstaller.Restart(_nbt!, gateway));
+        }
+
+        private static string Credits(string permission)
+        {
+            return "Android Auto / CarPlay: JayJay3071, https://github.com/JayJay3071/nbt-android-auto (PolyForm Noncommercial 1.0.0 / GPL-3.0-only)\n"
+                + "Sharp picture and hardware decoding (nbt_decoder), CarPlay (nbt_carplay) and the head unit reset (nbt_reset): Copyright (c) 2026 Valentin Radu <valentin.radu@valinet.ro>, https://github.com/valinet/nbt-android-auto\n"
+                + "Android Auto core and controller code: NBT-AAD, Copyright (c) 2026 nanaisu, https://github.com/Sq00ky/Supra-iDrive6-Android-Auto\n"
+                + (permission.Length > 0 ? "\nRequired Notice: Copyright (c) 2026 Valentin Radu <valentin.radu@valinet.ro>\n\n" + permission.Trim() + "\n" : "")
+                + L.T("Questa app non contiene ne' ridistribuisce i loro programmi: li scarica da GitHub sul PC di chi la usa.",
+                    "This app does not contain or redistribute their programs: it downloads them from GitHub onto the user's PC.");
+        }
+
+        private void ShowCredits()
+        {
+            GhRelease? rel = SelectedRelease();
+            RunTask(L.T("Crediti", "Credits"), () =>
+            {
+                string permission = "";
+                if (rel != null)
+                {
+                    try
+                    {
+                        permission = AaPackage.Download(rel).Permission;
+                    }
+                    catch (StepException ex)
+                    {
+                        Log.Write(ex.Message);
+                    }
+                }
+                Log.Write(Credits(permission));
+            }, false);
+        }
+
+        // ================================================================== 4. diagnostics
+
+        private Panel PageDiag()
+        {
+            _lDiag = Theme.Label(L.T("Nessun file salvato in questa sessione.", "No file saved in this session."), Theme.Body, Theme.Dim);
+            _lDiag.MaximumSize = new Size(880, 0);
+            var what = Note(L.T(
+                "Lo zip contiene: versioni e orologio della testata (versions.txt), i log del pacchetto (logs, logs.prev, snapshots di NbtAndroidAutoRT), i log in /fs/ram3, gateway, VERSION, vid.dpi, sessions.log, un riepilogo (uname, cartelle, processi) e il log completo di questa app. Sulla testata legge soltanto.",
+                "The zip holds: versions and clock of the head unit (versions.txt), the package logs (logs, logs.prev, snapshots of NbtAndroidAutoRT), the logs in /fs/ram3, gateway, VERSION, vid.dpi, sessions.log, an overview (uname, folders, processes) and the complete log of this app. It only reads on the head unit."));
+            Control content = Grid((what, 0), (_lDiag, 0), (new Panel(), 100));
+            return Page(null, Theme.Text, L.T("Diagnostica", "Diagnostics"),
+                L.T("Zip completo da allegare alle segnalazioni (a JayJay3071 per il pacchetto, a DeathWalkeR per l'app).", "Complete zip to attach to reports (to JayJay3071 for the package, to DeathWalkeR for the app)."),
+                content,
+                Act(L.T("Salva diagnostica", "Save diagnostics"), () => RunTask(L.T("Diagnostica", "Diagnostics"), () =>
+                {
+                    string zip = AaInstaller.SaveLogs(_nbt!);
+                    Ui(() => _lDiag.Text = L.T("Salvato: ", "Saved: ") + zip);
+                }), true),
+                Act(L.T("Apri cartella", "Open folder"), () => OpenFolder(AppPaths.Diagnostics)));
+        }
+
+        // ================================================================== state of the pages
+
+        private void UpdatePageState()
+        {
+            if (_lPorts != null && !_lPorts.IsDisposed)
+            {
+                _lPorts.Text = "SSH 22: " + (_port22 ? L.T("aperta (permanente)", "open (permanent)") : L.T("chiusa", "closed"))
+                    + "   |   SSH 31: " + (_port31 ? L.T("aperta (chiavetta inserita)", "open (stick in)") : L.T("chiusa", "closed"))
+                    + (_nbt != null && _nbt.Connected ? L.T("   |   collegato sulla ", "   |   connected on port ") + _nbt.Port : "");
+                _lPorts.ForeColor = _port22 ? Theme.Good : _port31 ? Theme.Warn : Theme.Dim;
+            }
+            if (_lInstalled != null && !_lInstalled.IsDisposed)
+            {
+                _lInstalled.Text = L.T("Sulla testata: ", "On the head unit: ") + (_installed != null ? _installed.Summary()
+                    + (_installed.Gateway.Length > 0 ? "   |   gateway " + _installed.Gateway : "") : L.T("non letto (collega la testata)", "not read (connect the head unit)"));
+                _lInstalled.ForeColor = _installed != null && _installed.Installed ? Theme.Good : Theme.Dim;
+            }
+        }
+    }
+}

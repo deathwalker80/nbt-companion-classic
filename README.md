@@ -1,0 +1,70 @@
+# NBT Companion Classic
+
+One Windows program (a single `.exe`, nothing to install) for the **original BMW NBT** head unit (CIC successor,
+2013-2016, QNX 6.5 on x86): it connects to the car over the ENET cable, helps open SSH, and installs / updates /
+removes [JayJay3071/nbt-android-auto](https://github.com/JayJay3071/nbt-android-auto) (wired **Android Auto and
+CarPlay** in one package). For **NBT EVO** use [NBT Companion](https://github.com/deathwalker80/nbt-companion).
+
+**Status: 1.0.0, not tested in a car yet.** The install, update, removal, restart and diagnostic steps and the
+sysetshell step were run against a simulated head unit (OpenSSH on ports 22 and 31, fake QNX tools, a fake
+sysetshell with prompts), with the real release zips of JayJay3071 (2026.11.10.2 to 2026.11.28).
+
+| Page | |
+|---|---|
+| 1 Connection | Finds the car (HSFZ identification, UDP 6811: VIN and gateway), checks SSH ports 22 and 31, logs in as `root` (address `169.254.199.99` and the NBT / NBT EVO default password pre-filled and editable; the password is never saved), reads what the unit is: `uname`, NBT version from the system log, HMI version (`/opt/hmi/data/ro/version.txt`), clock (a year before 2020 is flagged: Android Auto then drops the phone), and an NBT EVO (`/net/hu-omap`) is refused. **Automatic connection** with the cable in: port 22 first, then 31. |
+| 2 SSH: opening | See below. |
+| 3 Android Auto / CarPlay | Lists the releases and pre-releases of JayJay3071/nbt-android-auto, downloads `NBT-AndroidAuto-Python-<version>.zip`, checks GitHub's SHA-256, `SHA256SUMS.txt` and every file of `payload/manifest.json` (SHA-256 and size), refuses targets outside `/var/opt/hmi/data/rw/NbtAndroidAutoRT` and `/var/opt/hmi/data/rw/Plugins/NbtAndroidAuto`. Installs with the same steps as `nbt_aa_installer.py` 2026.11.28: preflight (QNX, NmeCmdLine, Cinemo configuration, writable data folder, NbtAad warning), every file written as `.tmp`, read back byte for byte, `chmod`, renamed; plugin manifest last; `vid.dpi`, `disabled` removed, `iap.off` removed (sound on), `decoder.hw` only at the first install, gateway file for "Restart NBT", `VERSION`. The procedure is known for the installer versions of 2026.11.10.2, 2026.11.24, 2026.11.24.2/26 and 2026.11.28 (SHA-256 of `nbt_aa_installer.py`); a release with another installer is installed only after the user approves it. Going back to an older version asks first. **Uninstall**: stops the service and removes exactly the two folders. **Restart NBT**: `nbt_reset` of the package (UDS `11 01` to the head unit through the gateway, HSFZ 6801), first its own dry run `-n`; never `/sbin/shutdown`. |
+| 4 Diagnostics | Read-only ZIP: `versions.txt`, the package logs, `/fs/ram3` logs, gateway, VERSION, vid.dpi, sessions.log, an overview and the complete log of the app. |
+
+## Opening SSH
+
+The stock NBT does not accept SSH logins. The documented way without opening the unit
+([Bimmerfest "Enable SSH"](https://www.bimmerfest.com/threads/enable-ssh.1495527/), tested by its author on NBT ID4,
+I-level F025-17-03-510):
+
+1. A file `UPDxxxxx.bin` made by **HU Tool** (Patching -> NBT-SSH -> Generate). HU Tool is a closed third-party
+   program: **this app neither contains it nor makes the file.**
+2. **Prepare stick**: the app copies that file to an empty FAT32 stick as `UPD` + 5 digits (proposed: the last 5 of
+   the VIN) and reads it back. It never formats or deletes anything on the stick.
+3. In the car, ignition on: stick in, iDrive -> Settings -> Software update -> Update software. It ends with an error.
+4. While the stick is in, SSH answers on **port 31** (`root` / same password): the app connects by itself.
+5. **Make SSH permanent**: in `sysetshell` the app sends `connect`, `login Diagnose`, `setk SYS_DEBUG=0x01`, `store`,
+   `exit`, each line only after the `syset:>` prompt; on a missing prompt or an answer with error words it stops
+   before `store` and leaves with `exit` (nothing stored). Refused when port 22 already answers.
+6. Remove the stick, unplug the cables, lock the car and let it sleep: SSH then answers on port 22.
+
+**Closing SSH is not offered:** there is no documented procedure for the original NBT. Opening SSH changes the head
+unit's configuration: at your own risk. Xayanix's nbt-evo-ssh-unlocker (used by NBT Companion) is **not** for the
+original NBT (NBT-Evo 007.xxx only).
+
+Every operation is written to a complete log (`%LOCALAPPDATA%\NBT-Companion-Classic\logs`). The password never
+reaches it. Interface in Italian and English. Self-update from the releases of `deathwalker80/nbt-companion-classic`
+(asset `NBT-Companion-Classic.exe`, GitHub SHA-256 and version inside the exe checked); it asks first.
+
+## Build
+
+```
+dotnet publish src/NbtClassic/NbtClassic.csproj -c Release -o out
+```
+
+.NET 8 SDK, output `out/NBT-Companion-Classic.exe` (self-contained single file). SSH.NET 2024.2.0, as NBT Companion.
+
+## Licence and credits
+
+PolyForm Noncommercial 1.0.0. Noncommercial use only.
+
+* **JayJay3071** - nbt-android-auto (PolyForm Noncommercial 1.0.0 / GPL-3.0-only parts). This app does not include or
+  redistribute its files: it downloads the release from GitHub onto the user's PC.
+* **Valentin Radu (valinet)** - nbt_decoder, nbt_carplay, nbt_reset (GPL-3.0-only, binary releases by his permission,
+  shown by the app under "Credits").
+* **nanaisu / Sq00ky** - NBT-AAD, the Android Auto core used by nbt-android-auto.
+* **DeathWalkeR** - this program.
+
+Not affiliated with or endorsed by BMW, Google, Apple, JayJay3071 or the HU Tool authors. Use at your own risk.
+
+## In italiano
+
+App Windows unica per l'NBT originale: collegamento via cavo ENET (porta 22, oppure 31 con la chiavetta), aiuto
+all'apertura dell'SSH (copia sulla chiavetta del file UPD generato da HU Tool, non incluso, e passo `sysetshell`
+automatico che rende l'SSH permanente), installazione / aggiornamento / rimozione del pacchetto Android Auto + CarPlay
+di JayJay3071 con controlli prima di scrivere, riavvio con `nbt_reset`, diagnostica. Chiusura dell'SSH non disponibile.

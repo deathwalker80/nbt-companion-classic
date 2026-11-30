@@ -1,0 +1,202 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace NbtClassic.Core
+{
+    public sealed class PayloadFile
+    {
+        public string Source { get; set; } = "";
+        public string Target { get; set; } = "";
+        public string Mode { get; set; } = "";
+        public byte[] Data { get; set; } = Array.Empty<byte>();
+        public string Sha256 { get; set; } = "";
+
+        public string Name
+        {
+            get { return Target.Substring(Target.LastIndexOf('/') + 1); }
+        }
+    }
+
+    /// <summary>
+    /// Android Auto / CarPlay package of JayJay3071/nbt-android-auto, taken from the Python zip of a release
+    /// (NBT-AndroidAuto-Python-&lt;version&gt;.zip): payload/manifest.json lists every file with target, mode and SHA-256.
+    /// Nothing of the package is in this program: it is downloaded from GitHub onto the PC and checked before use.
+    /// </summary>
+    public sealed class AaPackage
+    {
+        public const string Repo = "JayJay3071/nbt-android-auto";
+        public const string RtDir = "/var/opt/hmi/data/rw/NbtAndroidAutoRT";
+        public const string PluginDir = "/var/opt/hmi/data/rw/Plugins/NbtAndroidAuto";
+        public const string AssetPrefix = "NBT-AndroidAuto-Python-";
+        public const string SumsAsset = "SHA256SUMS.txt";
+
+        /// <summary>
+        /// SHA-256 of the nbt_aa_installer.py versions whose procedure this app reproduces (read on 30/11/2026; their
+        /// install/uninstall differ only in steps that depend on which files the package has, and the app does the same).
+        /// A release with another installer is used only after the user approves it.
+        /// </summary>
+        public static readonly Dictionary<string, string> KnownInstallers = new Dictionary<string, string>
+        {
+            { "9f7c44c3eaa2514f8a0ed6b734015736ec26534c2c273f4c073eb752d4302aa6", "2026.11.28" },
+            { "7e3de29a1852d592f0561b6c6529a9892be7e7500abd8dc2e1d53d43704ed018", "2026.11.24.2 / 2026.11.26" },
+            { "81f94a4082a3fa1772789e067bbff321766dbed281621b2caf08e01c041f09f5", "2026.11.24" },
+            { "36fd2365588030c8a80466e6c21b95de1b3972ac4b81570ffdd095613442b9ec", "2026.11.10.2" },
+        };
+
+        private static readonly string[] AllowedModes = { "600", "644", "700", "755" };
+
+        public string Version { get; private set; } = "";
+        public string ReleaseName { get; private set; } = "";
+        public List<PayloadFile> Files { get; } = new List<PayloadFile>();
+        public string InstallerSha256 { get; private set; } = "";
+        public string Permission { get; private set; } = "";
+
+        public bool InstallerKnown
+        {
+            get { return KnownInstallers.ContainsKey(InstallerSha256); }
+        }
+
+        public bool Has(string name)
+        {
+            return Files.Any(f => f.Target.EndsWith("/" + name, StringComparison.Ordinal));
+        }
+
+        public static GhAsset? ZipAsset(GhRelease r)
+        {
+            return r.Assets.FirstOrDefault(a => a.Name.StartsWith(AssetPrefix, StringComparison.OrdinalIgnoreCase)
+                && a.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>Downloads the zip of the release, checks it (GitHub SHA-256, SHA256SUMS.txt, every file of the manifest).</summary>
+        public static AaPackage Download(GhRelease rel)
+        {
+            GhAsset asset = ZipAsset(rel) ?? throw new StepException(L.T("La release ", "Release ") + rel.Name
+                + L.T(" non ha lo zip ", " has no zip ") + AssetPrefix + "*.zip");
+            byte[] zip = GitHub.DownloadAsset(rel, asset, false);
+            GhAsset? sums = rel.Asset(SumsAsset);
+            if (sums != null)
+            {
+                string text = Encoding.UTF8.GetString(GitHub.DownloadAsset(rel, sums, true));
+                string sha = Hash.Sha256(zip);
+                bool listed = text.Split('\n').Any(l =>
+                {
+                    string[] p = l.Trim().Split(new[] { ' ', '\t', '*' }, StringSplitOptions.RemoveEmptyEntries);
+                    return p.Length == 2 && p[1] == asset.Name && p[0].Equals(sha, StringComparison.OrdinalIgnoreCase);
+                });
+                if (!listed)
+                {
+                    throw new StepException(asset.Name + L.T(": lo SHA-256 non corrisponde a SHA256SUMS.txt della release.", ": the SHA-256 does not match SHA256SUMS.txt of the release."));
+                }
+                Log.Write(asset.Name + L.T(": SHA-256 presente in SHA256SUMS.txt", ": SHA-256 listed in SHA256SUMS.txt"));
+            }
+            else
+            {
+                Log.Write(L.T("La release non ha SHA256SUMS.txt: controllato solo lo SHA-256 di GitHub", "The release has no SHA256SUMS.txt: only GitHub's SHA-256 checked"));
+            }
+            AaPackage p = FromZip(zip);
+            p.ReleaseName = rel.Name;
+            return p;
+        }
+
+        public static AaPackage FromZip(byte[] zipBytes)
+        {
+            using var ms = new MemoryStream(zipBytes);
+            using var zip = new ZipArchive(ms, ZipArchiveMode.Read);
+            ZipArchiveEntry man = zip.Entries.FirstOrDefault(e => e.FullName.EndsWith("payload/manifest.json", StringComparison.Ordinal))
+                ?? throw new StepException(L.T("Nello zip manca payload/manifest.json.", "payload/manifest.json is missing in the zip."));
+            string payloadRoot = man.FullName.Substring(0, man.FullName.Length - "manifest.json".Length);
+            string top = payloadRoot.Substring(0, payloadRoot.Length - "payload/".Length);
+            var p = new AaPackage();
+            ZipArchiveEntry? inst = zip.GetEntry(top + "nbt_aa_installer.py");
+            if (inst == null)
+            {
+                throw new StepException(L.T("Nello zip manca nbt_aa_installer.py.", "nbt_aa_installer.py is missing in the zip."));
+            }
+            p.InstallerSha256 = Hash.Sha256(Read(inst));
+            using JsonDocument doc = JsonDocument.Parse(Read(man));
+            JsonElement root = doc.RootElement;
+            p.Version = root.TryGetProperty("version", out JsonElement v) ? v.GetString() ?? "" : "";
+            if (!Regex.IsMatch(p.Version, @"^[0-9][0-9A-Za-z.\-]{0,40}$"))
+            {
+                throw new StepException(L.T("Versione del pacchetto non valida: ", "Invalid package version: ") + p.Version);
+            }
+            foreach (JsonElement e in root.GetProperty("files").EnumerateArray())
+            {
+                var f = new PayloadFile
+                {
+                    Source = e.GetProperty("source").GetString() ?? "",
+                    Target = e.GetProperty("target").GetString() ?? "",
+                    Mode = e.GetProperty("mode").GetString() ?? "",
+                    Sha256 = (e.GetProperty("sha256").GetString() ?? "").ToLowerInvariant(),
+                };
+                CheckTarget(f.Target);
+                if (!AllowedModes.Contains(f.Mode))
+                {
+                    throw new StepException(L.T("Permessi non ammessi nel manifest: ", "Mode not allowed in the manifest: ") + f.Mode + " " + f.Target);
+                }
+                if (f.Source.Contains("..") || f.Source.StartsWith("/", StringComparison.Ordinal))
+                {
+                    throw new StepException(L.T("Sorgente non ammessa nel manifest: ", "Source not allowed in the manifest: ") + f.Source);
+                }
+                ZipArchiveEntry data = zip.GetEntry(payloadRoot + f.Source)
+                    ?? throw new StepException(L.T("Nello zip manca ", "Missing in the zip: ") + "payload/" + f.Source);
+                f.Data = Read(data);
+                if (Hash.Sha256(f.Data) != f.Sha256)
+                {
+                    throw new StepException(L.T("Pacchetto danneggiato (SHA-256 diverso dal manifest): ", "Package damaged (SHA-256 differs from the manifest): ") + f.Source);
+                }
+                if (e.TryGetProperty("size", out JsonElement sz) && sz.TryGetInt64(out long size) && size != f.Data.Length)
+                {
+                    throw new StepException(L.T("Dimensione diversa dal manifest: ", "Size differs from the manifest: ") + f.Source);
+                }
+                p.Files.Add(f);
+            }
+            if (p.Files.Count == 0)
+            {
+                throw new StepException(L.T("Il manifest non elenca file.", "The manifest lists no files."));
+            }
+            if (p.Files.Select(f => f.Target).Distinct().Count() != p.Files.Count)
+            {
+                throw new StepException(L.T("Il manifest elenca due volte lo stesso file.", "The manifest lists the same file twice."));
+            }
+            ZipArchiveEntry? perm = zip.GetEntry(payloadRoot + "rt/PERMISSION-valinet-binary-releases.txt") ?? zip.GetEntry(top + "PERMISSION-valinet-binary-releases.txt");
+            if (perm != null)
+            {
+                p.Permission = Encoding.UTF8.GetString(Read(perm));
+            }
+            Log.Write(L.T("Pacchetto ", "Package ") + p.Version + ": " + p.Files.Count + L.T(" file, tutti verificati col manifest (SHA-256)", " files, all checked against the manifest (SHA-256)"));
+            Log.Write("nbt_aa_installer.py sha256 " + p.InstallerSha256 + " -> " + (p.InstallerKnown
+                ? L.T("procedura nota (", "known procedure (") + KnownInstallers[p.InstallerSha256] + ")"
+                : L.T("procedura NON ancora verificata in questa versione dell'app", "procedure NOT yet checked in this app version")));
+            return p;
+        }
+
+        /// <summary>Only files directly inside the two folders of the package (the installer of JayJay3071 writes nowhere else).</summary>
+        private static void CheckTarget(string target)
+        {
+            Nbt.CheckedPath(target);
+            foreach (string dir in new[] { RtDir, PluginDir })
+            {
+                if (target.StartsWith(dir + "/", StringComparison.Ordinal) && target.IndexOf('/', dir.Length + 1) < 0 && target.Length > dir.Length + 1)
+                {
+                    return;
+                }
+            }
+            throw new StepException(L.T("Destinazione fuori dalle cartelle del pacchetto: ", "Target outside the package folders: ") + target);
+        }
+
+        private static byte[] Read(ZipArchiveEntry e)
+        {
+            using Stream s = e.Open();
+            using var ms = new MemoryStream();
+            s.CopyTo(ms);
+            return ms.ToArray();
+        }
+    }
+}
