@@ -45,6 +45,21 @@ jobs:
           Write-Host "ProductVersion $inside, tag $env:TAG"
           if ($inside -ne $wanted) { throw "The exe reports $inside, the tag is $env:TAG" }
 
+      - name: Create the release if it does not exist
+        shell: pwsh
+        run: |
+          gh release view $env:TAG --repo $env:GITHUB_REPOSITORY | Out-Null
+          if ($LASTEXITCODE -ne 0) {
+            $ver = $env:TAG.TrimStart('v')
+            $notes = ".github/release-notes/$($env:TAG).md"
+            if (Test-Path $notes) {
+              gh release create $env:TAG --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --draft --title "NBT Companion Classic $ver" --notes-file $notes
+            } else {
+              gh release create $env:TAG --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --draft --title "NBT Companion Classic $ver" --generate-notes
+            }
+            if ($LASTEXITCODE -ne 0) { throw "could not create the release" }
+          }
+
       - name: Attach the exe and write its SHA-256 into the notes
         shell: pwsh
         run: |
