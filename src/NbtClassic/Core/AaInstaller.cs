@@ -48,6 +48,55 @@ namespace NbtClassic.Core
     }
 
     /// <summary>
+    /// The video load settings of the package, as marker files in NbtAndroidAutoRT read by boot.sh (same files the
+    /// iDrive "Decoder" / "Advanced" menu writes). Empty flag files; their presence toggles the behaviour. Read only.
+    /// </summary>
+    public sealed class AaProfile
+    {
+        /// <summary>decoder.30fps present: the phone is asked for 30 fps instead of 60.</summary>
+        public bool Fps30 { get; set; }
+
+        /// <summary>decoder.800 present: picture 800x480 stretched instead of the default 1280x720.</summary>
+        public bool Res800 { get; set; }
+
+        /// <summary>decoder.sw present: FFmpeg on the CPU instead of the car's hardware H.264 decoder.</summary>
+        public bool SoftwareDecoder { get; set; }
+
+        /// <summary>decoder.bgvideo present: keep decoding while the Android Auto / CarPlay page is not on screen.</summary>
+        public bool BgVideo { get; set; }
+
+        /// <summary>gate-on present: the phone is taken only when the Android Auto / CarPlay page is opened (not connected automatically).</summary>
+        public bool GateOn { get; set; }
+
+        /// <summary>
+        /// nbt_decoder is installed and decoder.off is not set: the decoder path (and these flags) are in use. CarPlay
+        /// runs through the same decoder and window, so these settings apply to both Android Auto and CarPlay; with
+        /// decoder.off set, CarPlay does not run at all.
+        /// </summary>
+        public bool DecoderActive { get; set; }
+
+        /// <summary>The low-power combination: 30 fps, 800x480, the car's hardware decoder, no background video, no auto-connect.</summary>
+        public bool LowPower
+        {
+            get { return Fps30 && Res800 && !SoftwareDecoder && !BgVideo && GateOn; }
+        }
+
+        public string Summary()
+        {
+            if (!DecoderActive)
+            {
+                return L.T("percorso decoder spento (decoder.off): questi valori non si applicano",
+                    "decoder path off (decoder.off): these settings do not apply");
+            }
+            return (Fps30 ? "30 fps" : "60 fps") + ", " + (Res800 ? "800x480" : "1280x720")
+                + ", " + (SoftwareDecoder ? L.T("decoder software", "software decoder") : L.T("decoder hardware", "hardware decoder"))
+                + (BgVideo ? L.T(", video in sottofondo", ", background video") : "")
+                + (GateOn ? L.T(", solo ad apertura pagina", ", open-on-page") : "")
+                + (LowPower ? L.T("  (basso consumo)", "  (low power)") : "");
+        }
+    }
+
+    /// <summary>
     /// Install / update / removal / restart / diagnostic logs of the package of JayJay3071, the same steps as
     /// nbt_aa_installer.py 2026.11.28 (preflight, versions, install, uninstall, restart, save_logs). Nothing outside
     /// /var/opt/hmi/data/rw/NbtAndroidAutoRT and /var/opt/hmi/data/rw/Plugins/NbtAndroidAuto is written.
@@ -214,7 +263,7 @@ namespace NbtClassic.Core
                 throw new StepException(L.T("Cartella dati dell'HMI non trovata.", "HMI data directory not found."));
             }
             nbt.Run("test -d '" + Rt + "' && touch '" + Rt + "/disabled'", 30);
-            Log.Write(L.T("  fermo il servizio Android Auto", "  stopping the Android Auto service"));
+            Log.Write(L.T("  fermo il servizio Android Auto / CarPlay", "  stopping the Android Auto / CarPlay service"));
             nbt.Run("slay -f -Q -s TERM native_service", 30);
             nbt.Run("slay -f -Q -s TERM nbt_cluster", 30);
             Thread.Sleep(3000);
@@ -290,6 +339,96 @@ namespace NbtClassic.Core
                 throw new StepException(L.T("La testata non ha accettato il riavvio. L'indirizzo del gateway e' giusto?", "The head unit did not accept the restart. Is the gateway address right?"));
             }
             Log.Write(L.T("La testata si riavvia (circa un minuto). Poi: Multimedia -> Android Auto / CarPlay.", "The head unit is restarting (about a minute). Then: Multimedia -> Android Auto / CarPlay."));
+        }
+
+        private const string MFps30 = "/decoder.30fps";
+        private const string MRes800 = "/decoder.800";
+        private const string MSoftware = "/decoder.sw";
+        private const string MBgVideo = "/decoder.bgvideo";
+        private const string MGate = "/gate-on";
+
+        /// <summary>Reads the current video load settings (the decoder marker files) of the package.</summary>
+        public static AaProfile ReadProfile(Nbt nbt)
+        {
+            var p = new AaProfile
+            {
+                Fps30 = nbt.Test("test -f '" + Rt + MFps30 + "'"),
+                Res800 = nbt.Test("test -f '" + Rt + MRes800 + "'"),
+                SoftwareDecoder = nbt.Test("test -f '" + Rt + MSoftware + "'"),
+                BgVideo = nbt.Test("test -f '" + Rt + MBgVideo + "'"),
+                GateOn = nbt.Test("test -f '" + Rt + MGate + "'"),
+                DecoderActive = nbt.Test("test -f '" + Rt + "/nbt_decoder' -a ! -e '" + Rt + "/decoder.off'"),
+            };
+            Log.Write("Video Android Auto / CarPlay: " + p.Summary());
+            return p;
+        }
+
+        /// <summary>
+        /// ID3 / low-power profile: 30 fps, 800x480, the car's hardware decoder, no background video, and the phone
+        /// taken only when the Android Auto / CarPlay page is opened (gate-on, no auto-connect). Only marker files inside
+        /// NbtAndroidAutoRT are touched or removed (exactly the files the iDrive menu writes); nothing else is changed.
+        /// The settings serve both Android Auto and CarPlay (same decoder/window) and take effect after a restart of the
+        /// head unit, like the "Decoder" button on the page.
+        /// </summary>
+        public static void ApplyLowPower(Nbt nbt)
+        {
+            RequireRt(nbt);
+            SetMarker(nbt, MFps30, true, L.T("30 fps richiesti al telefono", "phone asked for 30 fps"));
+            SetMarker(nbt, MRes800, true, L.T("immagine 800x480 (meno carico)", "picture 800x480 (less load)"));
+            SetMarker(nbt, MSoftware, false, L.T("decoder hardware dell'auto (il software pesa di piu' su ID3)", "car hardware decoder (software is heavier on ID3)"));
+            SetMarker(nbt, MBgVideo, false, L.T("niente video mentre la pagina non e' a schermo", "no video while the page is off screen"));
+            SetMarker(nbt, MGate, true, L.T("telefono preso solo ad apertura pagina (niente sessione in sottofondo)", "phone taken only when the page is opened (no background session)"));
+            AaProfile after = ReadProfile(nbt);
+            if (!after.LowPower)
+            {
+                throw new StepException(L.T("Impostazioni scritte ma rilette diverse dall'atteso: ", "Settings written but read back differently: ") + after.Summary());
+            }
+            string tail = after.DecoderActive ? "" : L.T("  ATTENZIONE: c'e' decoder.off, quindi questi valori non hanno effetto finche' il decoder non e' riattivato.",
+                "  WARNING: decoder.off is set, so these have no effect until the decoder is on again.");
+            Log.Write(L.T("Profilo basso consumo scritto. Vale dopo un riavvio della testata (\"Riavvia NBT\"), come il pulsante \"Decoder\".",
+                "Low-power profile written. It applies after a restart of the head unit (\"Restart NBT\"), like the \"Decoder\" button.") + tail);
+        }
+
+        /// <summary>Back to the package defaults for load: 60 fps, 1280x720, auto-connect on, no background video. The decoder path (hardware or software) is left as it is.</summary>
+        public static void RestoreDefaults(Nbt nbt)
+        {
+            RequireRt(nbt);
+            SetMarker(nbt, MFps30, false, L.T("60 fps (predefinito)", "60 fps (default)"));
+            SetMarker(nbt, MRes800, false, L.T("immagine 1280x720 (predefinito)", "picture 1280x720 (default)"));
+            SetMarker(nbt, MBgVideo, false, L.T("niente video in sottofondo", "no background video"));
+            SetMarker(nbt, MGate, false, L.T("telefono preso subito, connessione automatica (predefinito)", "phone taken at once, auto-connect (default)"));
+            ReadProfile(nbt);
+            Log.Write(L.T("Valori predefiniti scritti. Valgono dopo un riavvio della testata (\"Riavvia NBT\").",
+                "Defaults written. They apply after a restart of the head unit (\"Restart NBT\")."));
+        }
+
+        private static void RequireRt(Nbt nbt)
+        {
+            if (!nbt.Test("test -d '" + Rt + "'"))
+            {
+                throw new StepException(L.T("Pacchetto non installato: installa prima Android Auto / CarPlay.",
+                    "Package not installed: install Android Auto / CarPlay first."));
+            }
+        }
+
+        /// <summary>Creates or removes one empty marker file in NbtAndroidAutoRT and checks the result.</summary>
+        private static void SetMarker(Nbt nbt, string name, bool present, string why)
+        {
+            string path = Rt + name;
+            if (present)
+            {
+                nbt.Must("touch '" + path + "'", 30, null, true);
+            }
+            else
+            {
+                nbt.Must("rm -f '" + path + "'", 30, null, true);
+            }
+            bool now = nbt.Test("test -f '" + path + "'");
+            if (now != present)
+            {
+                throw new StepException(L.T("Non riesco a ", "Could not ") + (present ? L.T("creare ", "create ") : L.T("rimuovere ", "remove ")) + path);
+            }
+            Log.Write("  " + (present ? "+ " : "- ") + name.TrimStart('/') + "   " + why);
         }
 
         /// <summary>save_logs() of nbt_aa_installer.py, plus this app's log. Only reads on the head unit.</summary>

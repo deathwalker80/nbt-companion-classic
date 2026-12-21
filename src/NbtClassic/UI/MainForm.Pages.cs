@@ -28,6 +28,8 @@ namespace NbtClassic.UI
         private CheckBox _cPre = null!;
         private TextBox _tGateway = null!;
         private Label _lInstalled = null!;
+        private Label _lProfile = null!;
+        private AaProfile? _profile;
 
         // diagnostics
         private Label _lDiag = null!;
@@ -195,6 +197,7 @@ namespace NbtClassic.UI
                 _password = pw;
                 _unit = UnitInfo.Read(_nbt);
                 _installed = AaInstaller.ReadInstalled(_nbt);
+                _profile = _installed.Installed ? AaInstaller.ReadProfile(_nbt) : null;
                 string info = Ui(() => _connectInfo.Text)
                     + L.T("Collegato come root a ", "Logged in as root on ") + ep + (ep.Port == DiagNet.UsbSshPort ? L.T(" (porta della chiavetta: vale finche' resta inserita)", " (stick port: works while it stays in)") : "") + "\r\n"
                     + L.T("Sistema: ", "System: ") + _unit.System + " " + _unit.Machine + "\r\n"
@@ -401,7 +404,21 @@ namespace NbtClassic.UI
             _lInstalled = Theme.Label("", Theme.Bold, Theme.Dim);
             var gw = Row(FormLabel(L.T("Gateway (per \"Riavvia NBT\")", "Gateway (for \"Restart NBT\")")), _tGateway, search,
                 Theme.Label(L.T("vuoto = lo cerca l'app", "empty = the app searches it"), Theme.Small, Theme.Dim));
-            Control content = Grid((_lInstalled, 0), (_cPre, 0), (_relList, 45), (_relNotes, 55), (gw, 0));
+
+            _lProfile = Theme.Label("", Theme.Bold, Theme.Dim);
+            var profNote = Note(L.T(
+                "Performance su NBT ID3 (vale sia per Android Auto sia per CarPlay: stesso decoder). Se rallenta o fa riavviare la testata, il profilo \"basso consumo\" chiede 30 fps al telefono, mette l'immagine a 800x480, tiene il decoder hardware dell'auto (il software pesa di piu') e toglie il video in sottofondo. In piu' prende il telefono solo quando apri la pagina (niente connessione automatica). Scrive solo i file-marcatore in NbtAndroidAutoRT, gli stessi del menu iDrive; vale dopo \"Riavvia NBT\".",
+                "Performance on NBT ID3 (applies to both Android Auto and CarPlay: same decoder). If it is slow or makes the head unit restart, the \"low power\" profile asks the phone for 30 fps, sets the picture to 800x480, keeps the car's hardware decoder (software is heavier) and turns off background video. It also takes the phone only when you open the page (no auto-connect). It only writes the marker files in NbtAndroidAutoRT, the same ones as the iDrive menu; it applies after \"Restart NBT\"."));
+            var applyLp = Theme.Button(L.T("Profilo basso consumo (ID3)", "Low-power profile (ID3)"));
+            applyLp.Click += (s, e) => DoApplyLowPower();
+            var defLp = Theme.Button(L.T("Valori predefiniti (60 fps / 720p)", "Defaults (60 fps / 720p)"));
+            defLp.Click += (s, e) => DoRestoreDefaults();
+            _actions.Add(applyLp);
+            _actions.Add(defLp);
+            var profRow = Row(FormLabel(L.T("Performance", "Performance")), applyLp, defLp);
+
+            Control content = Grid((_lInstalled, 0), (_cPre, 0), (_relList, 42), (_relNotes, 50), (gw, 0),
+                (profNote, 0), (profRow, 0), (_lProfile, 0));
             return Page(L.T("Terze parti, pre-release", "Third party, pre-release"), Theme.Warn, "Android Auto / CarPlay (JayJay3071)",
                 L.T("Pacchetto di JayJay3071/nbt-android-auto (Android Auto e CarPlay via USB per l'NBT originale; parti di valinet e di NBT-AAD). L'app scarica lo zip della release su questo PC, controlla SHA-256 di GitHub, SHA256SUMS e ogni file del manifest, poi lo installa con la stessa procedura del suo installer: solo in NbtAndroidAutoRT e Plugins/NbtAndroidAuto, ogni file scritto, riletto e solo dopo rinominato. Secondo l'autore e' provato su una sola auto (BMW F07 2014). Dopo l'installazione serve un riavvio della testata.",
                     "Package of JayJay3071/nbt-android-auto (Android Auto and CarPlay over USB for the original NBT; parts by valinet and NBT-AAD). The app downloads the release zip onto this PC, checks GitHub's SHA-256, SHA256SUMS and every file of the manifest, then installs it with the same procedure as its installer: only in NbtAndroidAutoRT and Plugins/NbtAndroidAuto, every file written, read back and only then renamed. According to the author it is tested on one car only (BMW F07 2014). A restart of the head unit is needed after installing."),
@@ -502,6 +519,7 @@ namespace NbtClassic.UI
                 }
                 AaInstaller.Install(_nbt!, pkg, gateway);
                 _installed = AaInstaller.ReadInstalled(_nbt!);
+                _profile = _installed.Installed ? AaInstaller.ReadProfile(_nbt!) : null;
                 if (pkg.Permission.Length > 0)
                 {
                     Log.Write(Credits(pkg.Permission));
@@ -542,6 +560,7 @@ namespace NbtClassic.UI
             {
                 AaInstaller.Uninstall(_nbt!);
                 _installed = AaInstaller.ReadInstalled(_nbt!);
+                _profile = null;
             });
         }
 
@@ -563,6 +582,77 @@ namespace NbtClassic.UI
                 return;
             }
             RunTask(L.T("Riavvio della testata", "Head unit restart"), () => AaInstaller.Restart(_nbt!, gateway));
+        }
+
+        private void DoApplyLowPower()
+        {
+            if (_installed == null || !_installed.Installed)
+            {
+                Warn(L.T("Android Auto / CarPlay non e' installato: installalo prima (pulsante \"Installa / aggiorna\").",
+                    "Android Auto / CarPlay is not installed: install it first (\"Install / update\" button)."));
+                return;
+            }
+            string gateway;
+            try
+            {
+                gateway = AaInstaller.CheckedGateway(_tGateway.Text);
+            }
+            catch (StepException ex)
+            {
+                Warn(ex.Message);
+                return;
+            }
+            if (!Confirm(L.T("Scrivo il profilo basso consumo (ID3), per Android Auto e CarPlay: 30 fps, immagine 800x480, decoder hardware dell'auto, niente video in sottofondo, e telefono preso solo quando apri la pagina (niente connessione automatica). Tocca solo i file-marcatore in NbtAndroidAutoRT. Vale dopo un riavvio della testata.",
+                "Write the low-power profile (ID3), for Android Auto and CarPlay: 30 fps, 800x480 picture, the car's hardware decoder, no background video, and the phone taken only when you open the page (no auto-connect). It only touches the marker files in NbtAndroidAutoRT. It applies after a restart of the head unit.")))
+            {
+                return;
+            }
+            RunTask(L.T("Profilo basso consumo", "Low-power profile"), () =>
+            {
+                AaInstaller.ApplyLowPower(_nbt!);
+                _profile = AaInstaller.ReadProfile(_nbt!);
+                bool restart = _installed!.ResetTool && Ui(() => Confirm(L.T("Scritto. Vale dopo un riavvio della testata. Riavvio ora con nbt_reset (schermo nero, radio e navigazione via per circa un minuto)?",
+                    "Written. It applies after a restart of the head unit. Restart now with nbt_reset (black screen, radio and navigation gone for about a minute)?")));
+                if (restart)
+                {
+                    AaInstaller.Restart(_nbt!, gateway);
+                }
+            });
+        }
+
+        private void DoRestoreDefaults()
+        {
+            if (_installed == null || !_installed.Installed)
+            {
+                Warn(L.T("Android Auto / CarPlay non e' installato.", "Android Auto / CarPlay is not installed."));
+                return;
+            }
+            string gateway;
+            try
+            {
+                gateway = AaInstaller.CheckedGateway(_tGateway.Text);
+            }
+            catch (StepException ex)
+            {
+                Warn(ex.Message);
+                return;
+            }
+            if (!Confirm(L.T("Riporto i valori predefiniti: 60 fps, immagine 1280x720, niente video in sottofondo, connessione automatica del telefono. Il tipo di decoder (hardware o software) resta com'e'. Vale dopo un riavvio della testata.",
+                "Restore the defaults: 60 fps, 1280x720 picture, no background video, phone auto-connect on. The decoder type (hardware or software) is left as it is. It applies after a restart of the head unit.")))
+            {
+                return;
+            }
+            RunTask(L.T("Valori predefiniti", "Defaults"), () =>
+            {
+                AaInstaller.RestoreDefaults(_nbt!);
+                _profile = AaInstaller.ReadProfile(_nbt!);
+                bool restart = _installed!.ResetTool && Ui(() => Confirm(L.T("Scritto. Vale dopo un riavvio della testata. Riavvio ora con nbt_reset (schermo nero, radio e navigazione via per circa un minuto)?",
+                    "Written. It applies after a restart of the head unit. Restart now with nbt_reset (black screen, radio and navigation gone for about a minute)?")));
+                if (restart)
+                {
+                    AaInstaller.Restart(_nbt!, gateway);
+                }
+            });
         }
 
         private static string Credits(string permission)
@@ -633,6 +723,19 @@ namespace NbtClassic.UI
                 _lInstalled.Text = L.T("Sulla testata: ", "On the head unit: ") + (_installed != null ? _installed.Summary()
                     + (_installed.Gateway.Length > 0 ? "   |   gateway " + _installed.Gateway : "") : L.T("non letto (collega la testata)", "not read (connect the head unit)"));
                 _lInstalled.ForeColor = _installed != null && _installed.Installed ? Theme.Good : Theme.Dim;
+            }
+            if (_lProfile != null && !_lProfile.IsDisposed)
+            {
+                if (_installed != null && _installed.Installed && _profile != null)
+                {
+                    _lProfile.Text = L.T("Video: ", "Video: ") + _profile.Summary();
+                    _lProfile.ForeColor = _profile.LowPower ? Theme.Good : Theme.Dim;
+                }
+                else
+                {
+                    _lProfile.Text = L.T("Video: non letto (installa e collega la testata)", "Video: not read (install and connect the head unit)");
+                    _lProfile.ForeColor = Theme.Dim;
+                }
             }
         }
     }
