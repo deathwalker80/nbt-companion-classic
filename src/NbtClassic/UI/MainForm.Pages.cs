@@ -29,6 +29,8 @@ namespace NbtClassic.UI
         private TextBox _tGateway = null!;
         private Label _lInstalled = null!;
         private Label _lProfile = null!;
+        private Label _lSlots = null!;
+        private Label _lOptions = null!;
         private AaProfile? _profile;
 
         // diagnostics
@@ -403,22 +405,9 @@ namespace NbtClassic.UI
             _actions.Add(search);
             _lInstalled = Theme.Label("", Theme.Bold, Theme.Dim);
             var gw = Row(FormLabel(L.T("Gateway (per \"Riavvia NBT\")", "Gateway (for \"Restart NBT\")")), _tGateway, search,
-                Theme.Label(L.T("vuoto = lo cerca l'app", "empty = the app searches it"), Theme.Small, Theme.Dim));
+                Theme.Label(L.T("vuoto = lo cerca l'app; dalla 2026.12.14 non serve", "empty = the app searches it; not needed since 2026.12.14"), Theme.Small, Theme.Dim));
 
-            _lProfile = Theme.Label("", Theme.Bold, Theme.Dim);
-            var profNote = Note(L.T(
-                "Performance su NBT ID3 (vale sia per Android Auto sia per CarPlay: stesso decoder). Se rallenta o fa riavviare la testata, il profilo \"basso consumo\" chiede 30 fps al telefono, mette l'immagine a 800x480, tiene il decoder hardware dell'auto (il software pesa di piu') e toglie il video in sottofondo. In piu' prende il telefono solo quando apri la pagina (niente connessione automatica). Scrive solo i file-marcatore in NbtAndroidAutoRT, gli stessi del menu iDrive; vale dopo \"Riavvia NBT\".",
-                "Performance on NBT ID3 (applies to both Android Auto and CarPlay: same decoder). If it is slow or makes the head unit restart, the \"low power\" profile asks the phone for 30 fps, sets the picture to 800x480, keeps the car's hardware decoder (software is heavier) and turns off background video. It also takes the phone only when you open the page (no auto-connect). It only writes the marker files in NbtAndroidAutoRT, the same ones as the iDrive menu; it applies after \"Restart NBT\"."));
-            var applyLp = Theme.Button(L.T("Profilo basso consumo (ID3)", "Low-power profile (ID3)"));
-            applyLp.Click += (s, e) => DoApplyLowPower();
-            var defLp = Theme.Button(L.T("Valori predefiniti (60 fps / 720p)", "Defaults (60 fps / 720p)"));
-            defLp.Click += (s, e) => DoRestoreDefaults();
-            _actions.Add(applyLp);
-            _actions.Add(defLp);
-            var profRow = Row(FormLabel(L.T("Performance", "Performance")), applyLp, defLp);
-
-            Control content = Grid((_lInstalled, 0), (_cPre, 0), (_relList, 42), (_relNotes, 50), (gw, 0),
-                (profNote, 0), (profRow, 0), (_lProfile, 0));
+            Control content = Grid((_lInstalled, 0), (_cPre, 0), (_relList, 45), (_relNotes, 55), (gw, 0));
             return Page(L.T("Terze parti, pre-release", "Third party, pre-release"), Theme.Warn, "Android Auto / CarPlay (JayJay3071)",
                 L.T("Pacchetto di JayJay3071/nbt-android-auto (Android Auto e CarPlay via USB per l'NBT originale; parti di valinet e di NBT-AAD). L'app scarica lo zip della release su questo PC, controlla SHA-256 di GitHub, SHA256SUMS e ogni file del manifest, poi lo installa con la stessa procedura del suo installer: solo in NbtAndroidAutoRT e Plugins/NbtAndroidAuto, ogni file scritto, riletto e solo dopo rinominato. Secondo l'autore e' provato su una sola auto (BMW F07 2014). Dopo l'installazione serve un riavvio della testata.",
                     "Package of JayJay3071/nbt-android-auto (Android Auto and CarPlay over USB for the original NBT; parts by valinet and NBT-AAD). The app downloads the release zip onto this PC, checks GitHub's SHA-256, SHA256SUMS and every file of the manifest, then installs it with the same procedure as its installer: only in NbtAndroidAutoRT and Plugins/NbtAndroidAuto, every file written, read back and only then renamed. According to the author it is tested on one car only (BMW F07 2014). A restart of the head unit is needed after installing."),
@@ -428,6 +417,71 @@ namespace NbtClassic.UI
                 Act(L.T("Rimuovi", "Uninstall"), DoUninstall),
                 Act(L.T("Riavvia NBT", "Restart NBT"), DoRestart),
                 Act(L.T("Crediti", "Credits"), ShowCredits));
+        }
+
+        // ================================================================== 4. versions and options
+
+        private Panel PageOptions()
+        {
+            _lSlots = Theme.Label("", Theme.Bold, Theme.Dim);
+            var back = Theme.Button(L.T("Torna all'altro slot", "Back to the other slot"));
+            back.Click += (s, e) => DoSwitchSlot();
+            var slotNote = Note(L.T(
+                "Dalla 2026.12.14 la testata tiene due versioni: se quella nuova da' problemi, da qui torni alla precedente.",
+                "Since 2026.12.14 the head unit keeps two versions: if the new one gives trouble, go back to the previous one here."));
+
+            _lProfile = Theme.Label("", Theme.Bold, Theme.Dim);
+            var profNote = Note(L.T(
+                "Per NBT ID3 lente o che si riavviano, vale per Android Auto e per CarPlay. Basso consumo: 30 fps, 800x480, decoder hardware, niente video in sottofondo, telefono preso solo quando apri la pagina. Vale dopo un riavvio.",
+                "For NBT ID3 units that are slow or restart, for both Android Auto and CarPlay. Low power: 30 fps, 800x480, hardware decoder, no background video, phone taken only when you open the page. Applies after a restart."));
+            var applyLp = Theme.Button(L.T("Profilo basso consumo (ID3)", "Low-power profile (ID3)"));
+            applyLp.Click += (s, e) => DoApplyLowPower();
+            var defLp = Theme.Button(L.T("Valori predefiniti (60 fps / 720p)", "Defaults (60 fps / 720p)"));
+            defLp.Click += (s, e) => DoRestoreDefaults();
+
+            _lOptions = Theme.Label("", Theme.Bold, Theme.Dim);
+            var ma = Theme.Button("iPhone 500 mA / 1 A");
+            ma.Click += (s, e) => DoIphone500();
+            var audio = Theme.Button("Audio F6 / F3");
+            audio.Click += (s, e) => DoAudioSource();
+            var optNote = Note(L.T(
+                "Solo per due problemi precisi, dalla 2026.12.14: iPhone che si scollega subito, piu' volte di fila (500 mA); indicazioni che si sentono e musica no (F6).",
+                "Only for two specific problems, since 2026.12.14: an iPhone that disconnects at once, again and again (500 mA); prompts are heard and music is not (F6)."));
+            _actions.AddRange(new[] { back, applyLp, defLp, ma, audio });
+
+            // side by side, so that the page also fits the smallest window
+            profNote.MaximumSize = new Size(440, 0);
+            optNote.MaximumSize = new Size(290, 0);
+            var columns = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, AutoSize = true, BackColor = Theme.Panel, Margin = new Padding(0) };
+            columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60));
+            columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40));
+            columns.Controls.Add(Column(Section(L.T("Prestazioni", "Performance")), profNote, Row(applyLp, defLp), _lProfile), 0, 0);
+            columns.Controls.Add(Column(Section(L.T("Opzioni", "Options")), optNote, Row(ma, audio), _lOptions), 1, 0);
+
+            Control content = Grid((Section(L.T("Le due versioni", "The two versions")), 0), (slotNote, 0), (Row(back), 0), (_lSlots, 0),
+                (columns, 0), (new Panel(), 100));
+            return Page(null, Theme.Text, L.T("Versioni e opzioni", "Versions and options"),
+                L.T("Scrive solo i file di impostazione del pacchetto in NbtAndroidAutoRT, gli stessi del menu iDrive.", "It only writes the settings files of the package in NbtAndroidAutoRT, the same ones as the iDrive menu."),
+                content,
+                Act(L.T("Rileggi stato", "Read state again"), () => RunTask(L.T("Lettura dello stato", "State"), ReadAaState), true),
+                Act(L.T("Riavvia NBT", "Restart NBT"), DoRestart));
+        }
+
+        /// <summary>Title, note, buttons and state of one group, one under the other.</summary>
+        private static TableLayoutPanel Column(params Control[] rows)
+        {
+            TableLayoutPanel t = Grid(rows.Select(c => (c, 0f)).ToArray());
+            t.AutoSize = true;
+            t.Dock = DockStyle.Fill;
+            t.Margin = new Padding(0);
+            return t;
+        }
+
+        private static Label Section(string text)
+        {
+            Label l = Theme.Label(text, Theme.Bold, Theme.Text);
+            l.Margin = new Padding(0, 8, 12, 0);
+            return l;
         }
 
         private GhRelease? SelectedRelease()
@@ -507,7 +561,13 @@ namespace NbtClassic.UI
                     _settings.Save();
                     Log.Write(L.T("Installer approvato dall'utente: ", "Installer approved by the user: ") + pkg.InstallerSha256);
                 }
-                if (_installed != null && _installed.Version.Length > 0 && CompareVersions(pkg.Version, _installed.Version) < 0)
+                _installed = AaInstaller.ReadInstalled(_nbt!);
+                if (AaInstaller.NeedsUninstallFirst(_installed, pkg))
+                {
+                    UninstallFirst(pkg, gateway);
+                    return;
+                }
+                if (!pkg.Slots && _installed.Version.Length > 0 && AaPackage.CompareVersions(pkg.Version, _installed.Version) < 0)
                 {
                     bool down = Ui(() => Confirm(L.T("Sulla testata c'e' la ", "The head unit has ") + _installed.Version + L.T(", piu' nuova di ", ", newer than ") + pkg.Version
                         + L.T(". Tornare indietro lascia sulla testata i file che la versione vecchia non ha (come fa l'installer ufficiale). Procedo?",
@@ -525,28 +585,180 @@ namespace NbtClassic.UI
                     Log.Write(Credits(pkg.Permission));
                 }
                 bool restart = _installed.ResetTool && Ui(() => Confirm(L.T("Installato. La voce del menu compare solo dopo un riavvio della testata. Riavvio ora con nbt_reset (schermo nero, radio e navigazione via per circa un minuto)?",
-                    "Installed. The menu entry appears only after a restart of the head unit. Restart now with nbt_reset (black screen, radio and navigation gone for about a minute)?")));
+                    "Installed. The menu entry appears only after a restart of the head unit. Restart now with nbt_reset (black screen, radio and navigation gone for about a minute)?")
+                    + (TwoMinutes().Length > 0 ? "\n\n" + TwoMinutes() : "")));
                 if (restart)
                 {
-                    AaInstaller.Restart(_nbt!, gateway);
+                    RestartUnit(gateway);
                 }
             });
         }
 
-        /// <summary>Compares dotted versions number by number (2026.11.24.2 &gt; 2026.11.24).</summary>
-        private static int CompareVersions(string a, string b)
+        private void ReadAaState()
         {
-            int[] x = a.Split('.').Select(p => int.TryParse(p, out int n) ? n : 0).ToArray();
-            int[] y = b.Split('.').Select(p => int.TryParse(p, out int n) ? n : 0).ToArray();
-            for (int i = 0; i < Math.Max(x.Length, y.Length); i++)
+            _installed = AaInstaller.ReadInstalled(_nbt!);
+            _profile = _installed.Installed ? AaInstaller.ReadProfile(_nbt!) : null;
+        }
+
+        /// <summary>
+        /// A package that must not go on top of the one on the head unit: removes it, sends the restart and says what to do
+        /// next. Nothing of the new package is written in this step.
+        /// </summary>
+        private void UninstallFirst(AaPackage pkg, string gateway)
+        {
+            if (!Ui(() => Confirm(L.T("Sulla testata c'e' ", "The head unit has ") + _installed!.Summary() + L.T(". La ", ". ") + pkg.Version
+                + L.T(" ha file e voce di menu diversi e non va installata sopra.\n\nProcedo cosi': tolgo il pacchetto attuale con le sue impostazioni, poi riavvio la testata. "
+                    + "Quando lo schermo e' tornato e l'app e' di nuovo collegata, premi ancora \"Installa / aggiorna\".\n\nTolgo e riavvio ora?",
+                    " has other files and another menu entry and must not go on top of it.\n\nThe steps: the present package is removed with its settings, then the head unit restarts. "
+                    + "When the screen is back and the app is connected again, press \"Install / update\" once more.\n\nRemove and restart now?"))))
             {
-                int c = (i < x.Length ? x[i] : 0).CompareTo(i < y.Length ? y[i] : 0);
-                if (c != 0)
-                {
-                    return c;
-                }
+                throw new StepException(L.T("Annullato: niente e' stato scritto ne' tolto.", "Cancelled: nothing was written or removed."));
             }
-            return 0;
+            string host = _nbt!.Host;
+            AaInstaller.Uninstall(_nbt!);
+            ReadAaState();
+            string next = L.T("Pacchetto vecchio tolto. ", "Old package removed. ");
+            try
+            {
+                AaInstaller.RestartFromPc(host, gateway);
+                next += L.T("La testata si riavvia (circa un minuto).", "The head unit is restarting (about a minute).");
+            }
+            catch (StepException ex)
+            {
+                Log.Write(ex.Message);
+                next += L.T("Il riavvio dal PC non e' riuscito: tieni premuta la manopola di accensione della radio per 30-60 secondi (non funziona su tutte le unita').",
+                    "The restart from the PC did not work: hold the radio's power knob for 30-60 seconds (it does not work on every unit).");
+            }
+            next += L.T("\n\nPoi, con l'app di nuovo collegata, premi \"Installa / aggiorna\" per la ", "\n\nThen, with the app connected again, press \"Install / update\" for ") + pkg.Version + ".";
+            Log.Write(next.Replace("\n\n", " "));
+            Info(next);
+        }
+
+        /// <summary>The 2-minute check of a new slot, in words (empty when the next start has nothing to prove).</summary>
+        private string TwoMinutes()
+        {
+            if (_installed == null || !_installed.Slots || _installed.SelectedSlot.Proven)
+            {
+                return "";
+            }
+            return L.T("PRIMO AVVIO DELLA VERSIONE NUOVA: per 2 minuti lascia il quadro acceso, non chiudere l'auto e non riavviare. "
+                    + "In basso sullo schermo un riquadro rosso fa il conto alla rovescia e diventa verde quando ha finito. "
+                    + "Se il controllo viene interrotto, quella versione non parte piu' (resta quella nell'altro slot, se c'e') finche' non la installi di nuovo.",
+                "FIRST START OF THE NEW VERSION: for 2 minutes leave the ignition on, do not lock the car and do not restart. "
+                    + "A red box at the bottom of the screen counts down and turns green when it is done. "
+                    + "If the check is cut short, that version is not started again (the one in the other slot is used, if there is one) until you install it once more.");
+        }
+
+        /// <summary>Restart, then the 2-minute warning when the next start is the first one of a version.</summary>
+        private void RestartUnit(string gateway)
+        {
+            AaInstaller.Restart(_nbt!, gateway);
+            string check = TwoMinutes();
+            if (check.Length > 0)
+            {
+                Log.Write(check);
+                Info(check);
+            }
+        }
+
+        private void DoSwitchSlot()
+        {
+            if (_installed == null || !_installed.Slots || !_installed.OtherSlot.Present)
+            {
+                Warn(L.T("Nell'altro slot non c'e' nessuna versione: serve un pacchetto 2026.12.14 o successivo, installato almeno due volte.",
+                    "There is no version in the other slot: it needs a package 2026.12.14 or later, installed at least twice."));
+                return;
+            }
+            AaSlot to = _installed.OtherSlot;
+            if (!TryGateway(out string gateway) || !Confirm(_installed.SlotSummary() + L.T("\n\nUso lo slot ", "\n\nUse slot ") + to.Name + " (" + to.Version
+                + L.T(") dal prossimo riavvio? Le impostazioni sono comuni ai due slot e restano.", ") from the next restart? The settings are shared by the two slots and stay.")))
+            {
+                return;
+            }
+            RunTask(L.T("Cambio di slot", "Slot change"), () =>
+            {
+                AaInstaller.SwitchSlot(_nbt!);
+                ReadAaState();
+                AskRestart(gateway);
+            });
+        }
+
+        private void DoIphone500()
+        {
+            if (!RequireInstalled())
+            {
+                return;
+            }
+            bool on = !_installed!.Iphone500;
+            if (!Confirm(on
+                ? L.T("CarPlay offre all'iPhone 500 mA invece di 1 A. Serve solo agli iPhone che si scollegano subito dopo il collegamento, piu' volte di fila. L'autore non ha dimostrato che funzioni; l'iPhone si carica piu' lentamente.\n\nAttivo?",
+                    "CarPlay offers the iPhone 500 mA instead of 1 A. Only for iPhones that disconnect right after connecting, again and again. The author has not proven that it helps; the iPhone charges more slowly.\n\nSwitch it on?")
+                : L.T("Torno al valore predefinito (1 A)?", "Back to the default (1 A)?")))
+            {
+                return;
+            }
+            RunTask("iPhone 500 mA / 1 A", () =>
+            {
+                AaInstaller.SetIphone500(_nbt!, on);
+                ReadAaState();
+            });
+        }
+
+        private void DoAudioSource()
+        {
+            if (!RequireInstalled() || !TryGateway(out string gateway))
+            {
+                return;
+            }
+            bool on = !_installed!.AudioF6;
+            if (!Confirm(on
+                ? L.T("Sorgente audio F6 invece di F3. Serve solo se le indicazioni si sentono e la musica no (visto su NBT_B13322A). E' un ripiego: con F6 l'audio puo' non tornare da solo dopo il cambio di sorgente. Vale dopo un riavvio della testata.\n\nAttivo?",
+                    "Audio source F6 instead of F3. Only when prompts are heard and music is not (seen on NBT_B13322A). It is a workaround: with F6 the sound may not come back by itself after a change of source. It applies after a restart of the head unit.\n\nSwitch it on?")
+                : L.T("Torno alla sorgente audio predefinita (F3)? Vale dopo un riavvio della testata.", "Back to the default audio source (F3)? It applies after a restart of the head unit.")))
+            {
+                return;
+            }
+            RunTask("Audio F6 / F3", () =>
+            {
+                AaInstaller.SetAudioF6(_nbt!, on);
+                ReadAaState();
+                AskRestart(gateway);
+            });
+        }
+
+        private bool RequireInstalled()
+        {
+            if (_installed != null && _installed.Installed)
+            {
+                return true;
+            }
+            Warn(L.T("Android Auto / CarPlay non e' installato: installalo prima (pulsante \"Installa / aggiorna\").",
+                "Android Auto / CarPlay is not installed: install it first (\"Install / update\" button)."));
+            return false;
+        }
+
+        private bool TryGateway(out string gateway)
+        {
+            gateway = "";
+            try
+            {
+                gateway = AaInstaller.CheckedGateway(_tGateway.Text);
+                return true;
+            }
+            catch (StepException ex)
+            {
+                Warn(ex.Message);
+                return false;
+            }
+        }
+
+        private void AskRestart(string gateway)
+        {
+            if (_installed!.ResetTool && Ui(() => Confirm(L.T("Scritto. Vale dopo un riavvio della testata. Riavvio ora (schermo nero, radio e navigazione via per circa un minuto)?",
+                "Written. It applies after a restart of the head unit. Restart now (black screen, radio and navigation gone for about a minute)?"))))
+            {
+                RestartUnit(gateway);
+            }
         }
 
         private void DoUninstall()
@@ -576,12 +788,12 @@ namespace NbtClassic.UI
                 Warn(ex.Message);
                 return;
             }
-            if (!Confirm(L.T("Riavvio la testata ora? Usa nbt_reset del pacchetto (UDS 11 01 tramite il gateway, prima una prova a vuoto). Schermo nero, radio e navigazione via per circa un minuto. Mai /sbin/shutdown.",
-                "Restart the head unit now? It uses nbt_reset of the package (UDS 11 01 through the gateway, a dry run first). Black screen, radio and navigation gone for about a minute. Never /sbin/shutdown.")))
+            if (!Confirm(L.T("Riavvio la testata ora? Usa nbt_reset del pacchetto (UDS 11 01, prima una prova a vuoto) o, se manca, questo PC tramite il gateway. Schermo nero, radio e navigazione via per circa un minuto. Mai /sbin/shutdown.",
+                "Restart the head unit now? It uses nbt_reset of the package (UDS 11 01, a dry run first) or, if missing, this PC through the gateway. Black screen, radio and navigation gone for about a minute. Never /sbin/shutdown.")))
             {
                 return;
             }
-            RunTask(L.T("Riavvio della testata", "Head unit restart"), () => AaInstaller.Restart(_nbt!, gateway));
+            RunTask(L.T("Riavvio della testata", "Head unit restart"), () => RestartUnit(gateway));
         }
 
         private void DoApplyLowPower()
@@ -615,7 +827,7 @@ namespace NbtClassic.UI
                     "Written. It applies after a restart of the head unit. Restart now with nbt_reset (black screen, radio and navigation gone for about a minute)?")));
                 if (restart)
                 {
-                    AaInstaller.Restart(_nbt!, gateway);
+                    RestartUnit(gateway);
                 }
             });
         }
@@ -650,7 +862,7 @@ namespace NbtClassic.UI
                     "Written. It applies after a restart of the head unit. Restart now with nbt_reset (black screen, radio and navigation gone for about a minute)?")));
                 if (restart)
                 {
-                    AaInstaller.Restart(_nbt!, gateway);
+                    RestartUnit(gateway);
                 }
             });
         }
@@ -686,15 +898,15 @@ namespace NbtClassic.UI
             }, false);
         }
 
-        // ================================================================== 4. diagnostics
+        // ================================================================== 5. diagnostics
 
         private Panel PageDiag()
         {
             _lDiag = Theme.Label(L.T("Nessun file salvato in questa sessione.", "No file saved in this session."), Theme.Body, Theme.Dim);
             _lDiag.MaximumSize = new Size(880, 0);
             var what = Note(L.T(
-                "Lo zip contiene: versioni e orologio della testata (versions.txt), i log del pacchetto (logs, logs.prev, snapshots di NbtAndroidAutoRT), i log in /fs/ram3, gateway, VERSION, vid.dpi, sessions.log, un riepilogo (uname, cartelle, processi) e il log completo di questa app. Sulla testata legge soltanto.",
-                "The zip holds: versions and clock of the head unit (versions.txt), the package logs (logs, logs.prev, snapshots of NbtAndroidAutoRT), the logs in /fs/ram3, gateway, VERSION, vid.dpi, sessions.log, an overview (uname, folders, processes) and the complete log of this app. It only reads on the head unit."));
+                "Lo zip contiene: versioni e orologio della testata (versions.txt), i log del pacchetto (logs, logs.prev, snapshots di NbtAndroidAutoRT), i log in /fs/ram3, gateway, versioni dei due slot, vid.dpi, sessions.log, il log di sistema, un riepilogo (uname, cartelle, processi) e il log completo di questa app. Sulla testata legge soltanto.",
+                "The zip holds: versions and clock of the head unit (versions.txt), the package logs (logs, logs.prev, snapshots of NbtAndroidAutoRT), the logs in /fs/ram3, gateway, versions of the two slots, vid.dpi, sessions.log, the system log, an overview (uname, folders, processes) and the complete log of this app. It only reads on the head unit."));
             Control content = Grid((what, 0), (_lDiag, 0), (new Panel(), 100));
             return Page(null, Theme.Text, L.T("Diagnostica", "Diagnostics"),
                 L.T("Zip completo da allegare alle segnalazioni (a JayJay3071 per il pacchetto, a DeathWalkeR per l'app).", "Complete zip to attach to reports (to JayJay3071 for the package, to DeathWalkeR for the app)."),
@@ -723,6 +935,19 @@ namespace NbtClassic.UI
                 _lInstalled.Text = L.T("Sulla testata: ", "On the head unit: ") + (_installed != null ? _installed.Summary()
                     + (_installed.Gateway.Length > 0 ? "   |   gateway " + _installed.Gateway : "") : L.T("non letto (collega la testata)", "not read (connect the head unit)"));
                 _lInstalled.ForeColor = _installed != null && _installed.Installed ? Theme.Good : Theme.Dim;
+            }
+            if (_lSlots != null && !_lSlots.IsDisposed)
+            {
+                _lSlots.Text = _installed != null && _installed.Slots ? _installed.SlotSummary()
+                    : _installed != null && _installed.Installed ? L.T("Una sola versione sulla testata: ", "One version only on the head unit: ") + _installed.Summary()
+                    : L.T("Non letto (installa e collega la testata)", "Not read (install and connect the head unit)");
+            }
+            if (_lOptions != null && !_lOptions.IsDisposed)
+            {
+                _lOptions.Text = _installed != null && _installed.Installed
+                    ? L.T("Ora: iPhone ", "Now: iPhone ") + (_installed.Iphone500 ? "500 mA" : L.T("1 A (predefinito)", "1 A (default)"))
+                        + ", audio " + (_installed.AudioF6 ? "F6" : L.T("F3 (predefinito)", "F3 (default)"))
+                    : L.T("Non letto (installa e collega la testata)", "Not read (install and connect the head unit)");
             }
             if (_lProfile != null && !_lProfile.IsDisposed)
             {

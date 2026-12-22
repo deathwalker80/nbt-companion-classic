@@ -21,6 +21,18 @@ namespace NbtClassic.Core
         {
             get { return Target.Substring(Target.LastIndexOf('/') + 1); }
         }
+
+        /// <summary>Belongs to a slot (target "{slot}/name" in the manifest).</summary>
+        public bool InSlot
+        {
+            get { return Target.StartsWith(AaPackage.SlotPrefix, StringComparison.Ordinal); }
+        }
+
+        /// <summary>Where the file goes when the package is installed into slot 'a' or 'b'.</summary>
+        public string PathIn(char slot)
+        {
+            return InSlot ? AaPackage.RtDir + "/slot-" + slot + "/" + Name : Target;
+        }
     }
 
     /// <summary>
@@ -35,14 +47,17 @@ namespace NbtClassic.Core
         public const string PluginDir = "/var/opt/hmi/data/rw/Plugins/NbtAndroidAuto";
         public const string AssetPrefix = "NBT-AndroidAuto-Python-";
         public const string SumsAsset = "SHA256SUMS.txt";
+        public const string SlotPrefix = "{slot}/";
 
         /// <summary>
-        /// SHA-256 of the nbt_aa_installer.py versions whose procedure this app reproduces (read on 30/11/2026; their
-        /// install/uninstall differ only in steps that depend on which files the package has, and the app does the same).
+        /// SHA-256 of the nbt_aa_installer.py versions whose procedure this app reproduces (read on 30/11 and
+        /// 22/12/2026; the app does the steps that belong to the layout of the package: one folder, or two slots).
         /// A release with another installer is used only after the user approves it.
         /// </summary>
         public static readonly Dictionary<string, string> KnownInstallers = new Dictionary<string, string>
         {
+            { "c0412b03c90a947ee4901dcd98f36be2b50d20429d2da4b19c146ef1505577b9", "2026.12.14" },
+            { "309855c0210c939368c8bb283fbfd4a857237806246b0464763fe4487e0a1166", "2026.12.08" },
             { "9f7c44c3eaa2514f8a0ed6b734015736ec26534c2c273f4c073eb752d4302aa6", "2026.11.28" },
             { "7e3de29a1852d592f0561b6c6529a9892be7e7500abd8dc2e1d53d43704ed018", "2026.11.24.2 / 2026.11.26" },
             { "81f94a4082a3fa1772789e067bbff321766dbed281621b2caf08e01c041f09f5", "2026.11.24" },
@@ -56,6 +71,9 @@ namespace NbtClassic.Core
         public List<PayloadFile> Files { get; } = new List<PayloadFile>();
         public string InstallerSha256 { get; private set; } = "";
         public string Permission { get; private set; } = "";
+
+        /// <summary>Layout "slots" (2026.12.14 and later): two complete versions, slot-a and slot-b.</summary>
+        public bool Slots { get; private set; }
 
         public bool InstallerKnown
         {
@@ -126,6 +144,12 @@ namespace NbtClassic.Core
             {
                 throw new StepException(L.T("Versione del pacchetto non valida: ", "Invalid package version: ") + p.Version);
             }
+            string layout = root.TryGetProperty("layout", out JsonElement lay) ? lay.GetString() ?? "" : "";
+            if (layout.Length > 0 && layout != "slots")
+            {
+                throw new StepException(L.T("Struttura del pacchetto sconosciuta: ", "Unknown package layout: ") + layout);
+            }
+            p.Slots = layout == "slots";
             foreach (JsonElement e in root.GetProperty("files").EnumerateArray())
             {
                 var f = new PayloadFile
@@ -135,7 +159,7 @@ namespace NbtClassic.Core
                     Mode = e.GetProperty("mode").GetString() ?? "",
                     Sha256 = (e.GetProperty("sha256").GetString() ?? "").ToLowerInvariant(),
                 };
-                CheckTarget(f.Target);
+                CheckTarget(f.Target, p.Slots);
                 if (!AllowedModes.Contains(f.Mode))
                 {
                     throw new StepException(L.T("Permessi non ammessi nel manifest: ", "Mode not allowed in the manifest: ") + f.Mode + " " + f.Target);
@@ -165,7 +189,11 @@ namespace NbtClassic.Core
             {
                 throw new StepException(L.T("Il manifest elenca due volte lo stesso file.", "The manifest lists the same file twice."));
             }
-            ZipArchiveEntry? perm = zip.GetEntry(payloadRoot + "rt/PERMISSION-valinet-binary-releases.txt") ?? zip.GetEntry(top + "PERMISSION-valinet-binary-releases.txt");
+            if (p.Slots)
+            {
+                CheckSlotPackage(p);
+            }
+            ZipArchiveEntry? perm = zip.GetEntry(payloadRoot + "slot/PERMISSION-valinet-binary-releases.txt") ?? zip.GetEntry(payloadRoot + "rt/PERMISSION-valinet-binary-releases.txt") ?? zip.GetEntry(top + "PERMISSION-valinet-binary-releases.txt");
             if (perm != null)
             {
                 p.Permission = Encoding.UTF8.GetString(Read(perm));
@@ -178,8 +206,17 @@ namespace NbtClassic.Core
         }
 
         /// <summary>Only files directly inside the two folders of the package (the installer of JayJay3071 writes nowhere else).</summary>
-        private static void CheckTarget(string target)
+        private static void CheckTarget(string target, bool slots)
         {
+            if (slots && target.StartsWith(SlotPrefix, StringComparison.Ordinal))
+            {
+                string name = target.Substring(SlotPrefix.Length);
+                if (!Regex.IsMatch(name, @"^[A-Za-z0-9_][A-Za-z0-9_.-]*$") || name == "version" || name == "proven" || name == "unproven")
+                {
+                    throw new StepException(L.T("Nome non ammesso nello slot: ", "Name not allowed in the slot: ") + target);
+                }
+                return;
+            }
             Nbt.CheckedPath(target);
             foreach (string dir in new[] { RtDir, PluginDir })
             {
@@ -189,6 +226,38 @@ namespace NbtClassic.Core
                 }
             }
             throw new StepException(L.T("Destinazione fuori dalle cartelle del pacchetto: ", "Target outside the package folders: ") + target);
+        }
+
+        /// <summary>What the loader and the restart need: without these files a slot package is not installed.</summary>
+        private static void CheckSlotPackage(AaPackage p)
+        {
+            foreach (string need in new[]
+            {
+                SlotPrefix + "libNbtAndroidAutoMain.so", SlotPrefix + "boot.sh", SlotPrefix + "native_service", SlotPrefix + "nbt_reset",
+                PluginDir + "/libNbtAndroidAuto.so", PluginDir + "/NbtAndroidAuto.manifest",
+            })
+            {
+                if (!p.Files.Any(f => f.Target == need))
+                {
+                    throw new StepException(L.T("Pacchetto a slot incompleto, manca ", "Incomplete slot package, missing ") + need);
+                }
+            }
+        }
+
+        /// <summary>Compares dotted versions number by number (2026.11.24.2 &gt; 2026.11.24).</summary>
+        public static int CompareVersions(string a, string b)
+        {
+            int[] x = a.Split('.').Select(p => int.TryParse(p, out int n) ? n : 0).ToArray();
+            int[] y = b.Split('.').Select(p => int.TryParse(p, out int n) ? n : 0).ToArray();
+            for (int i = 0; i < Math.Max(x.Length, y.Length); i++)
+            {
+                int c = (i < x.Length ? x[i] : 0).CompareTo(i < y.Length ? y[i] : 0);
+                if (c != 0)
+                {
+                    return c;
+                }
+            }
+            return 0;
         }
 
         private static byte[] Read(ZipArchiveEntry e)

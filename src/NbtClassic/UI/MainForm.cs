@@ -207,7 +207,8 @@ namespace NbtClassic.UI
             AddNav(nav, "connect", "1", L.T("Collegamento", "Connection"));
             AddNav(nav, "ssh", "2", L.T("SSH: apertura", "SSH: opening"));
             AddNav(nav, "aa", "3", "Android Auto / CarPlay");
-            AddNav(nav, "diag", "4", L.T("Diagnostica", "Diagnostics"));
+            AddNav(nav, "options", "4", L.T("Versioni e opzioni", "Versions and options"));
+            AddNav(nav, "diag", "5", L.T("Diagnostica", "Diagnostics"));
             root.Controls.Add(nav, 0, 3);
 
             // page host
@@ -244,6 +245,7 @@ namespace NbtClassic.UI
             _pages["connect"] = PageConnect();
             _pages["ssh"] = PageSsh();
             _pages["aa"] = PageAa();
+            _pages["options"] = PageOptions();
             _pages["diag"] = PageDiag();
             ShowPage(_currentPage);
             RefreshState();
@@ -476,6 +478,12 @@ namespace NbtClassic.UI
         private void Warn(string text)
         {
             MessageBox.Show(this, text, AppInfo.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+
+        /// <summary>A message to read; can be called from a running task.</summary>
+        private void Info(string text)
+        {
+            Ui(() => MessageBox.Show(this, text, AppInfo.Name, MessageBoxButtons.OK, MessageBoxIcon.Information));
         }
 
         private bool Confirm(string text)

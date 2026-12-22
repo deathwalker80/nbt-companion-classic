@@ -152,6 +152,87 @@ namespace NbtClassic.Core
             return r;
         }
 
+        /// <summary>
+        /// UDS 11 01 (hardReset) to the head unit (0x63) through HSFZ port 6801 of the car's gateway: the same request as
+        /// reset_from_laptop() of nbt_aa_installer.py 2026.12.14. StepException unless the head unit accepts it.
+        /// </summary>
+        public static void ResetHeadUnit(string gateway)
+        {
+            const int waitMs = 5000;
+            byte[] request = { 0, 0, 0, 4, 0, 1, 0xF4, 0x63, 0x11, 0x01 };
+            byte[] alive = { 0, 0, 0, 1, 0, 0x13, 0xF4 };
+            try
+            {
+                using var c = new TcpClient(AddressFamily.InterNetwork);
+                if (!c.ConnectAsync(IPAddress.Parse(gateway), 6801).Wait(waitMs))
+                {
+                    throw new StepException(L.T("Il gateway non risponde: ", "The gateway does not answer: ") + gateway);
+                }
+                NetworkStream s = c.GetStream();
+                s.Write(request, 0, request.Length);
+                int busy = 0;
+                DateTime end = DateTime.UtcNow.AddMilliseconds(waitMs);
+                while (DateTime.UtcNow < end)
+                {
+                    byte[] head = ReadExact(s, 6, end);
+                    int length = (head[0] << 24) | (head[1] << 16) | (head[2] << 8) | head[3];
+                    int control = (head[4] << 8) | head[5];
+                    if (length < 0 || length > 4096)
+                    {
+                        throw new StepException(L.T("Risposta non valida dal gateway.", "Invalid answer from the gateway."));
+                    }
+                    byte[] body = ReadExact(s, length, end);
+                    if (control == 0x12)
+                    {
+                        s.Write(alive, 0, alive.Length);
+                        continue;
+                    }
+                    if (control != 1 || body.Length < 4)
+                    {
+                        continue;
+                    }
+                    if (body[2] == 0x51 && body[3] == 0x01)
+                    {
+                        return;
+                    }
+                    if (body.Length >= 5 && body[2] == 0x7F && body[3] == 0x11 && (body[4] == 0x78 || (body[4] == 0x21 && busy < 3)))
+                    {
+                        if (body[4] == 0x21)
+                        {
+                            busy++;
+                            System.Threading.Thread.Sleep(250);
+                            s.Write(request, 0, request.Length);
+                        }
+                        end = DateTime.UtcNow.AddMilliseconds(waitMs);
+                        continue;
+                    }
+                    throw new StepException(L.T("La testata ha rifiutato il riavvio: ", "The head unit refused the restart: ") + BitConverter.ToString(body, 2));
+                }
+            }
+            catch (Exception ex) when (ex is System.IO.IOException || ex is SocketException || ex is AggregateException)
+            {
+                throw new StepException(L.T("Riavvio non confermato dal gateway ", "Restart not confirmed by the gateway ") + gateway + ": " + ex.GetBaseException().Message);
+            }
+            throw new StepException(L.T("Nessuna risposta dal gateway ", "No answer from the gateway ") + gateway);
+        }
+
+        private static byte[] ReadExact(NetworkStream s, int count, DateTime end)
+        {
+            var data = new byte[count];
+            int got = 0;
+            while (got < count)
+            {
+                s.ReadTimeout = (int)Math.Max(1, (end - DateTime.UtcNow).TotalMilliseconds);
+                int n = s.Read(data, got, count - got);
+                if (n <= 0)
+                {
+                    throw new System.IO.IOException(L.T("collegamento chiuso", "connection closed"));
+                }
+                got += n;
+            }
+            return data;
+        }
+
         public static bool PortOpen(string host, int port, int timeoutMs)
         {
             try

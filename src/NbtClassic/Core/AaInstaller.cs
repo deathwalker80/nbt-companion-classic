@@ -23,6 +23,66 @@ namespace NbtClassic.Core
         public string Gateway { get; set; } = "";
         public bool NbtAadPresent { get; set; }
 
+        /// <summary>iap.sh in the package folder: a package up to 2026.11.28.</summary>
+        public bool OldSound { get; set; }
+
+        /// <summary>Two complete versions, slot A and slot B (2026.12.14 and later).</summary>
+        public bool Slots { get; set; }
+        public AaSlot SlotA { get; set; } = new AaSlot { Letter = 'a' };
+        public AaSlot SlotB { get; set; } = new AaSlot { Letter = 'b' };
+
+        /// <summary>The slot started at this boot of the head unit; null if none.</summary>
+        public char? Running { get; set; }
+
+        /// <summary>The slot the next start uses.</summary>
+        public char Selected { get; set; } = 'a';
+
+        public bool Iphone500 { get; set; }
+        public bool AudioF6 { get; set; }
+
+        public AaSlot SelectedSlot
+        {
+            get { return Selected == 'b' ? SlotB : SlotA; }
+        }
+
+        public AaSlot OtherSlot
+        {
+            get { return Selected == 'b' ? SlotA : SlotB; }
+        }
+
+        /// <summary>State of the two slots in words, one part per slot.</summary>
+        public string SlotSummary()
+        {
+            return DescribeSlot(SlotA) + "   |   " + DescribeSlot(SlotB);
+        }
+
+        private string DescribeSlot(AaSlot s)
+        {
+            string t = "Slot " + s.Name + ": ";
+            if (!s.Present)
+            {
+                return t + L.T("vuoto", "empty");
+            }
+            t += s.Version.Length > 0 ? s.Version : "?";
+            if (Running == s.Letter)
+            {
+                t += s.Unproven ? L.T(" (in uso, controllo dei 2 minuti in corso)", " (running, 2-minute check in progress)") : L.T(" (in uso)", " (running)");
+            }
+            else if (s.Unproven)
+            {
+                t += L.T(" (scartato: incompleto o primo avvio interrotto)", " (rejected: incomplete or first start cut short)");
+            }
+            else if (Selected == s.Letter)
+            {
+                t += L.T(" (dal prossimo riavvio)", " (from the next restart)");
+            }
+            else
+            {
+                t += L.T(" (di riserva)", " (fallback)");
+            }
+            return t;
+        }
+
         public bool Installed
         {
             get { return RtPresent || PluginPresent; }
@@ -35,6 +95,10 @@ namespace NbtClassic.Core
                 return L.T("non installato", "not installed");
             }
             string s = Version.Length > 0 ? Version : "?";
+            if (Slots)
+            {
+                s += " (slot " + SelectedSlot.Name + ")";
+            }
             if (!PluginPresent || !RtPresent)
             {
                 s += L.T(" (incompleto)", " (incomplete)");
@@ -98,11 +162,12 @@ namespace NbtClassic.Core
 
     /// <summary>
     /// Install / update / removal / restart / diagnostic logs of the package of JayJay3071, the same steps as
-    /// nbt_aa_installer.py 2026.11.28 (preflight, versions, install, uninstall, restart, save_logs). Nothing outside
-    /// /var/opt/hmi/data/rw/NbtAndroidAutoRT and /var/opt/hmi/data/rw/Plugins/NbtAndroidAuto is written.
+    /// nbt_aa_installer.py 2026.11.28 and 2026.12.08 (one folder); the two slots of 2026.12.14 are in
+    /// AaInstaller.Slots.cs. Nothing outside /var/opt/hmi/data/rw/NbtAndroidAutoRT and
+    /// /var/opt/hmi/data/rw/Plugins/NbtAndroidAuto is written (in RAM: only the loader's two files are removed).
     /// /sbin/shutdown is never run: on one car it left the head unit unable to start until the battery was disconnected.
     /// </summary>
-    public static class AaInstaller
+    public static partial class AaInstaller
     {
         private const string Rt = AaPackage.RtDir;
         private const string Plugin = AaPackage.PluginDir;
@@ -117,19 +182,34 @@ namespace NbtClassic.Core
                 SoundOff = nbt.Test("test -f '" + Rt + "/iap.off'"),
                 DecoderHw = nbt.Test("test -f '" + Rt + "/decoder.hw'"),
                 DecoderOff = nbt.Test("test -f '" + Rt + "/decoder.off'"),
-                ResetTool = nbt.Test("test -x '" + Rt + "/nbt_reset'"),
+                OldSound = nbt.Test("test -f '" + Rt + "/iap.sh'"),
+                Iphone500 = nbt.Test("test -f '" + Rt + MIphone500 + "'"),
+                AudioF6 = ReadAudioF6(nbt),
+                SlotA = ReadSlot(nbt, 'a'),
+                SlotB = ReadSlot(nbt, 'b'),
+                ResetTool = FindResetTool(nbt, out _).Length > 0,
                 NbtAadPresent = nbt.Test("test -d /opt/hmi/ID5/data/ro/Plugins/NbtAad -o -d /var/opt/hmi/data/rw/Plugins/NbtAad"),
             };
+            i.Slots = i.SlotA.Present || i.SlotB.Present;
             if (i.RtPresent)
             {
-                byte[]? v = nbt.Cat(Rt + "/VERSION");
+                byte[]? v = i.Slots ? null : nbt.Cat(Rt + "/VERSION");
                 i.Version = v != null ? Encoding.ASCII.GetString(v).Trim() : "";
+                if (i.Slots)
+                {
+                    (i.Running, i.Selected) = ReadSlotState(nbt);
+                    i.Version = i.SelectedSlot.Version;
+                }
                 byte[]? g = nbt.Cat(Rt + "/gateway");
                 i.Gateway = g != null ? CheckedGateway(Encoding.ASCII.GetString(g), false) : "";
             }
             Log.Write("Android Auto / CarPlay (JayJay3071): " + i.Summary()
                 + (i.Installed ? "  |  plugin " + (i.PluginPresent ? "ok" : L.T("assente", "missing")) + ", nbt_reset " + (i.ResetTool ? "ok" : "-")
                     + ", gateway " + (i.Gateway.Length > 0 ? i.Gateway : "-") + (i.SoundOff ? ", iap.off" : "") + (i.DecoderOff ? ", decoder.off" : "") + (i.DecoderHw ? ", decoder.hw" : "") : ""));
+            if (i.Slots)
+            {
+                Log.Write(i.SlotSummary());
+            }
             if (i.NbtAadPresent)
             {
                 Log.Write(L.T("ATTENZIONE: c'e' anche NbtAad (NBT-AAD di Sq00ky): non farli girare insieme.", "WARNING: NbtAad (Sq00ky's NBT-AAD) is also there: do not run both at once."));
@@ -183,12 +263,18 @@ namespace NbtClassic.Core
             }
         }
 
-        /// <summary>install() of nbt_aa_installer.py 2026.11.28, step by step. gateway: address given by the user, or "".</summary>
+        /// <summary>install() of nbt_aa_installer.py, step by step. gateway: address given by the user, or "" (not used with slots).</summary>
         public static void Install(Nbt nbt, AaPackage pkg, string gateway)
         {
             Log.Write(L.T("Pacchetto ", "Package ") + pkg.Version + ", " + pkg.Files.Count + L.T(" file", " files"));
+            RequireCompatible(nbt, pkg);
             Preflight(nbt);
             UnitInfo.Read(nbt);
+            if (pkg.Slots)
+            {
+                InstallSlots(nbt, pkg);
+                return;
+            }
             nbt.Must("chmod 700 '" + Rt + "'", 30);
             bool hadDecoder = nbt.Test("test -f '" + Rt + "/nbt_decoder'");
             // the manifest of the plugin goes last: the HMI must never see a half package
@@ -202,7 +288,7 @@ namespace NbtClassic.Core
             }
             string dpi = Rt + "/vid.dpi";
             nbt.Must("test -f '" + dpi + "' || echo 100 > '" + dpi + "'", 30);
-            nbt.Must("rm -f '" + Rt + "/disabled'", 30);
+            nbt.Must("rm -f '" + Rt + "/disabled' '" + Rt + "/boot.guard'", 30);
             if (pkg.Has("iap.sh"))
             {
                 // Android Auto sound as "iPod over Bluetooth": on with every install / update (off: iap.off on the head unit)
@@ -281,21 +367,28 @@ namespace NbtClassic.Core
                     throw new StepException(L.T("Non riesco a rimuovere ", "Could not remove ") + dir);
                 }
             }
+            nbt.Run("rm -f '" + SlotLink + "' '" + SlotInfo + "'", 30, null, true);
             Log.Write(L.T("Rimosso. Dopo il prossimo riavvio della testata la voce del menu non c'e' piu'.",
                 "Removed. The menu entry is gone after the next restart of the head unit."));
         }
 
         /// <summary>
-        /// restart() of nbt_aa_installer.py: nbt_reset of the package sends UDS 11 01 to the head unit through the
-        /// car's gateway (HSFZ 6801). First the tool's own dry run (-n), then the real reset.
+        /// Restart with nbt_reset of the package (UDS 11 01): since 2026.12.14 it talks to the head unit's own diagnostic
+        /// server, before that to the car's gateway (HSFZ 6801). First the tool's own dry run (-n), then the real reset.
+        /// Without nbt_reset on the head unit the request goes from this PC through the gateway.
         /// </summary>
         public static void Restart(Nbt nbt, string gateway)
         {
-            string tool = Rt + "/nbt_reset";
-            if (!nbt.Test("test -x '" + tool + "'"))
+            string tool = FindResetTool(nbt, out bool ownServer);
+            if (tool.Length == 0)
             {
-                throw new StepException(L.T("Riavvio non possibile: sulla testata non c'e' nbt_reset. Prima installa il pacchetto.",
-                    "Cannot restart: nbt_reset is not on the head unit. Install the package first."));
+                RestartFromPc(nbt.Host, gateway);
+                return;
+            }
+            if (ownServer)
+            {
+                SendReset(nbt, "LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib ", tool, "", L.T("il server diagnostico della testata", "the head unit's diagnostic server"));
+                return;
             }
             if (gateway.Length == 0)
             {
@@ -311,18 +404,21 @@ namespace NbtClassic.Core
                 throw new StepException(L.T("Nessun gateway trovato. Cavo inserito e quadro acceso? L'indirizzo si puo' anche scrivere a mano nel campo \"Gateway\".",
                     "No gateway found. Is the cable in the car and the ignition on? The address can also be written by hand in the \"Gateway\" field."));
             }
-            const string env = "LD_LIBRARY_PATH=/lib:/usr/lib:/opt/sys/lib:/boot/lib:/opt/hmi/lib ";
-            CmdResult dry = nbt.Run(env + "'" + tool + "' -n " + gateway, 30);
+            SendReset(nbt, "LD_LIBRARY_PATH=/lib:/usr/lib:/opt/sys/lib:/boot/lib:/opt/hmi/lib ", tool, " " + gateway, "gateway " + gateway);
+        }
+
+        private static void SendReset(Nbt nbt, string env, string tool, string address, string via)
+        {
+            CmdResult dry = nbt.Run(env + "'" + tool + "' -n" + address, 30);
             if (!dry.Ok)
             {
-                throw new StepException(L.T("Prova a vuoto di nbt_reset (-n) non riuscita: non mando il riavvio. Il gateway ", "Dry run of nbt_reset (-n) failed: the restart is not sent. Is the gateway ")
-                    + gateway + L.T(" e' giusto?", " right?"));
+                throw new StepException(L.T("Prova a vuoto di nbt_reset (-n) non riuscita: non mando il riavvio. Non risponde: ", "Dry run of nbt_reset (-n) failed: the restart is not sent. No answer from: ") + via);
             }
-            Log.Write(L.T("Mando il riavvio tramite il gateway ", "Sending the restart through the gateway ") + gateway + " ...");
+            Log.Write(L.T("Mando il riavvio tramite ", "Sending the restart through ") + via + " ...");
             CmdResult r;
             try
             {
-                r = nbt.Run(env + "'" + tool + "' " + gateway, 30);
+                r = nbt.Run(env + "'" + tool + "'" + address, 30);
             }
             catch (Exception ex) when (ex is not StepException)
             {
@@ -336,7 +432,7 @@ namespace NbtClassic.Core
             }
             if (r.Exit != 0)
             {
-                throw new StepException(L.T("La testata non ha accettato il riavvio. L'indirizzo del gateway e' giusto?", "The head unit did not accept the restart. Is the gateway address right?"));
+                throw new StepException(L.T("La testata non ha accettato il riavvio, inviato tramite ", "The head unit did not accept the restart, sent through ") + via);
             }
             Log.Write(L.T("La testata si riavvia (circa un minuto). Poi: Multimedia -> Android Auto / CarPlay.", "The head unit is restarting (about a minute). Then: Multimedia -> Android Auto / CarPlay."));
         }
@@ -357,7 +453,8 @@ namespace NbtClassic.Core
                 SoftwareDecoder = nbt.Test("test -f '" + Rt + MSoftware + "'"),
                 BgVideo = nbt.Test("test -f '" + Rt + MBgVideo + "'"),
                 GateOn = nbt.Test("test -f '" + Rt + MGate + "'"),
-                DecoderActive = nbt.Test("test -f '" + Rt + "/nbt_decoder' -a ! -e '" + Rt + "/decoder.off'"),
+                DecoderActive = nbt.Test("test ! -e '" + Rt + "/decoder.off'")
+                    && (nbt.Test("test -f '" + SlotDir(ReadSlotState(nbt).selected) + "/nbt_decoder'") || nbt.Test("test -f '" + Rt + "/nbt_decoder'")),
             };
             Log.Write("Video Android Auto / CarPlay: " + p.Summary());
             return p;
@@ -449,7 +546,10 @@ namespace NbtClassic.Core
                 "/fs/ram3/nbt-aa-native/iap.log", "/fs/ram3/nbt-aa-native/btipod.log", "/fs/ram3/nbt-aa-native/sound.log", Rt + "/iap.off",
                 "/fs/ram3/nbt-aa-native/decoder.notes", "/fs/ram3/nbt-reboot.log", Rt + "/gateway", Rt + "/VERSION", Rt + "/vid.dpi",
                 Rt + "/sessions.log", Rt + "/sessions.log.1",
+                NativeDir + "/native.log", SlotInfo, SlotFile, SlotDir('a') + "/version", SlotDir('b') + "/version",
+                Rt + "/boot.guard", Rt + "/boot.guard.log", AudioSource,
             });
+            sources.AddRange(NewestSessionLogs(nbt));
             string target = Path.Combine(AppPaths.Diagnostics, "nbt-classic-logs-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".zip");
             int count = 0;
             using (var fs = new FileStream(target, FileMode.CreateNew))
@@ -471,8 +571,15 @@ namespace NbtClassic.Core
                         count++;
                     }
                 }
-                CmdResult ov = nbt.Run("uname -a; ls -l '" + Rt + "' '" + Plugin + "'; pidin 2>&1 | grep -e native_service -e nbt_ -e NmeCmdLine", 60, null, true);
+                CmdResult ov = nbt.Run("uname -a; ls -l '" + Rt + "' '" + SlotDir('a') + "' '" + SlotDir('b') + "' '" + Plugin + "'; pidin 2>&1 | grep -e native_service -e nbt_ -e NmeCmdLine", 60, null, true);
                 Add(zip, "overview.txt", ov.Output);
+                CmdResult knob = nbt.Run("tail -4000 '" + NativeDir + "/knob.log'", 60, null, true);
+                if (knob.Ok && knob.Output.Length > 0)
+                {
+                    Add(zip, NativeDir.TrimStart('/') + "/knob.log", knob.Output);
+                    count++;
+                }
+                Add(zip, "slog.txt", nbt.Run("sloginfo 2>/dev/null | tail -3000", 60, null, true).Output);
                 Add(zip, "nbt-companion-classic.log", File.ReadAllBytes(Log.FilePath));
             }
             Log.Write(count + L.T(" file della testata salvati: ", " files of the head unit saved: ") + target);
