@@ -5,8 +5,8 @@ One Windows program (a single `.exe`, nothing to install) for the **original BMW
 removes [JayJay3071/nbt-android-auto](https://github.com/JayJay3071/nbt-android-auto) (wired **Android Auto and
 CarPlay** in one package). For **NBT EVO** use [NBT Companion](https://github.com/deathwalker80/nbt-companion).
 
-**Status: 1.0.0, not tested in a car yet.** The install, update, removal, restart and diagnostic steps and the
-sysetshell step were run against a simulated head unit (OpenSSH on ports 22 and 31, fake QNX tools, a fake
+**Status: 1.1.1, not tested in a car yet.** The install, update, removal, restart and diagnostic steps, the
+sysetshell step and the BMW online services fix were run against a simulated head unit (OpenSSH on ports 22 and 31, fake QNX tools, a fake
 sysetshell with prompts), with the real release zips of JayJay3071 (2026.11.10.2 to 2026.11.28).
 
 | Page | |
@@ -33,6 +33,16 @@ I-level F025-17-03-510):
    `exit`, each line only after the `syset:>` prompt; on a missing prompt or an answer with error words it stops
    before `store` and leaves with `exit` (nothing stored). Refused when port 22 already answers.
 6. Remove the stick, unplug the cables, lock the car and let it sleep: SSH then answers on port 22.
+
+**BMW online services after the unlock.** The HU Tool NBT-SSH file leaves its start-up entry on the head unit
+(`/var/opt/sys/srm.cfg`): at every start it loads `/var/opt/sys/libsrm.so`, which turns the head unit's packet filter off
+(`pfctl -d`) and starts SSH on port 31 every 15 s. BMW's own online connection runs through that filter, so My BMW, remote
+lock, BMW Online and the automatic clock stop. Page 2: **Check online services** (read only: `srm.cfg`, `srm.cfg.off`,
+`/etc/inetd.conf` to the log), **Fix online services** (moves `srm.cfg` to `srm.cfg.off`, only when it is the stick file's
+own entry, only connected on port 22 because port 31 goes away, never over an existing file, checked after; it applies at the
+next start of the head unit), **Undo fix** (puts it back). Source: [JayJay3071/nbt-android-auto #195](https://github.com/JayJay3071/nbt-android-auto/issues/195)
+(reported working by two users on an F11, NBT_O16255A); same fix and file name as NBT CarPlay 1.1.0 (kdrcoding), so
+either app can undo the other's. Not tried in a car with this app.
 
 **Closing SSH is not offered:** there is no documented procedure for the original NBT. Opening SSH changes the head
 unit's configuration: at your own risk. Xayanix's nbt-evo-ssh-unlocker (used by NBT Companion) is **not** for the
@@ -69,3 +79,6 @@ App Windows unica per l'NBT originale: collegamento via cavo ENET (porta 22, opp
 all'apertura dell'SSH (copia sulla chiavetta del file UPD generato da HU Tool, non incluso, e passo `sysetshell`
 automatico che rende l'SSH permanente), installazione / aggiornamento / rimozione del pacchetto Android Auto + CarPlay
 di JayJay3071 con controlli prima di scrivere, riavvio con `nbt_reset`, diagnostica. Chiusura dell'SSH non disponibile.
+Dalla 1.1.1, pagina 2: controllo e riparazione dei servizi BMW online fermi dopo lo sblocco con la chiavetta (sposta
+`/var/opt/sys/srm.cfg` del file di HU Tool in `srm.cfg.off`, solo collegati sulla porta 22; si annulla), come nella issue
+#195 di nbt-android-auto. Non provata in auto con questa app.

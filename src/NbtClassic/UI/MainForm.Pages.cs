@@ -18,6 +18,7 @@ namespace NbtClassic.UI
 
         // ssh
         private Label _lPorts = null!;
+        private Label _lOnline = null!;
         private ComboBox _cbDrive = null!;
         private TextBox _tBin = null!;
         private TextBox _tNumber = null!;
@@ -103,11 +104,11 @@ namespace NbtClassic.UI
             form.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             form.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             form.Controls.Add(FormLabel(L.T("Indirizzo della testata", "Head unit address")), 0, 0);
-            form.Controls.Add(Row(_tHost, Theme.Label(L.T("predefinito 169.254.199.99, modificabile; porta 22, se chiusa la 31 (chiavetta)",
-                "default 169.254.199.99, editable; port 22, if closed port 31 (stick)"), Theme.Small, Theme.Dim)), 1, 0);
+            form.Controls.Add(Row(_tHost, Theme.Label(L.T("modificabile; porta 22, se chiusa la 31 (chiavetta)",
+                "editable; port 22, if closed port 31 (stick)"), Theme.Small, Theme.Dim)), 1, 0);
             form.Controls.Add(FormLabel(L.T("Password root", "root password")), 0, 1);
-            form.Controls.Add(Row(_tPassword, Theme.Label(L.T("predefinita NBT / NBT EVO, modificabile; mai salvata ne' scritta nei log",
-                "NBT / NBT EVO default, editable; never saved nor written to the logs"), Theme.Small, Theme.Dim)), 1, 1);
+            form.Controls.Add(Row(_tPassword, Theme.Label(L.T("modificabile; mai salvata ne' scritta nei log",
+                "editable; never saved nor written to the logs"), Theme.Small, Theme.Dim)), 1, 1);
 
             Control content = Grid((form, 0), (Theme.Label(L.T("Esito", "Result"), Theme.Bold, Theme.Dim), 0), (_connectInfo, 100));
             return Page(null, Theme.Text, L.T("Collegamento", "Connection"),
@@ -238,6 +239,7 @@ namespace NbtClassic.UI
         private Panel PageSsh()
         {
             _lPorts = Theme.Label(L.T("Porte: non controllate", "Ports: not checked"), Theme.Bold, Theme.Dim);
+            _lOnline = Theme.Label(L.T("Servizi BMW online: non controllati", "BMW online services: not checked"), Theme.Small, Theme.Dim);
             TextBox steps = Theme.TextBox(true);
             steps.ReadOnly = true;
             steps.BackColor = Theme.Back;
@@ -249,7 +251,10 @@ namespace NbtClassic.UI
                 "4. Con la chiavetta inserita l'SSH risponde sulla porta 31: l'app si collega da sola (stessa password).\n" +
                 "5. \"Rendi SSH permanente\": in sysetshell connect / login Diagnose / setk SYS_DEBUG=0x01 / store / exit. Ogni riga parte solo dopo il prompt syset:>; a qualsiasi risposta anomala si ferma prima di store.\n" +
                 "6. Togli la chiavetta, scollega i cavi, chiudi l'auto e lasciala andare a riposo. Alla riaccensione l'SSH risponde sulla porta 22.\n" +
-                "Chiusura dell'SSH: NON disponibile (per l'NBT originale non c'e' una procedura documentata). Si fa tutto a tuo rischio: la modifica cambia la configurazione della testata.",
+                "Chiusura dell'SSH: NON disponibile (per l'NBT originale non c'e' una procedura documentata). Si fa tutto a tuo rischio: la modifica cambia la configurazione della testata.\n" +
+                "Servizi BMW online fermi dopo lo sblocco (My BMW, chiusura remota, BMW Online, ora automatica): il file della chiavetta resta sulla testata (" + SshUnlock.SrmCfg + ") e a ogni avvio spegne il filtro di rete da cui passano. " +
+                "\"Ripara servizi online\" lo sposta in " + SshUnlock.SrmCfgOff + " (solo collegati sulla porta 22, perche' la porta 31 sparisce); vale dal prossimo avvio della testata. \"Annulla riparazione\" lo rimette. " +
+                "Fonte: JayJay3071/nbt-android-auto issue #195 (provato da due utenti su F11 NBT_O16255A); stessa riparazione di NBT CarPlay 1.1.0. Non provata in auto con questa app.",
                 "The stock NBT does not accept SSH. Documented way without opening the head unit (Bimmerfest \"Enable SSH\" guide, tested by its author on NBT ID4 up to 2018 levels):\n" +
                 "1. A file UPDxxxxx.bin made by HU Tool (Patching -> NBT-SSH -> Generate). HU Tool is a closed third-party program: the app does NOT contain it and does NOT make the file.\n" +
                 "2. \"Prepare stick\": copies that file to an empty FAT32 stick named UPD + 5 digits (proposed: the last 5 of the VIN) and reads it back.\n" +
@@ -257,10 +262,13 @@ namespace NbtClassic.UI
                 "4. While the stick is in, SSH answers on port 31: the app connects by itself (same password).\n" +
                 "5. \"Make SSH permanent\": in sysetshell connect / login Diagnose / setk SYS_DEBUG=0x01 / store / exit. Each line is sent only after the syset:> prompt; on any unexpected answer it stops before store.\n" +
                 "6. Remove the stick, unplug the cables, lock the car and let it go to sleep. When it wakes up SSH answers on port 22.\n" +
-                "Closing SSH: NOT available (there is no documented procedure for the original NBT). Everything at your own risk: the change alters the head unit's configuration.").Replace("\n", "\r\n");
+                "Closing SSH: NOT available (there is no documented procedure for the original NBT). Everything at your own risk: the change alters the head unit's configuration.\n" +
+                "BMW online services stopped after the unlock (My BMW, remote lock, BMW Online, automatic clock): the stick's file stays on the head unit (" + SshUnlock.SrmCfg + ") and at every start turns off the network filter they run through. " +
+                "\"Fix online services\" moves it to " + SshUnlock.SrmCfgOff + " (only connected on port 22, because port 31 goes away); it applies from the next start of the head unit. \"Undo fix\" puts it back. " +
+                "Source: JayJay3071/nbt-android-auto issue #195 (tried by two users on F11 NBT_O16255A); same fix as NBT CarPlay 1.1.0. Not tried in a car with this app.").Replace("\n", "\r\n");
 
             _cbDrive = Theme.Combo();
-            _cbDrive.Width = 320;
+            _cbDrive.Width = 190;
             _tBin = Theme.TextBox();
             _tBin.Width = 420;
             _tBin.ReadOnly = true;
@@ -289,14 +297,84 @@ namespace NbtClassic.UI
             form.Controls.Add(Row(_tNumber, Theme.Label(L.T("nome del file: UPD + numero + .bin", "file name: UPD + number + .bin"), Theme.Small, Theme.Dim)), 1, 2);
             FillDrives();
 
-            Control content = Grid((_lPorts, 0), (form, 0), (steps, 100));
+            Control content = Grid((_lPorts, 0), (_lOnline, 0), (form, 0), (steps, 100));
             return Page(L.T("In sviluppo", "Under development"), Theme.Warn, L.T("SSH: apertura", "SSH: opening"),
                 L.T("Apertura dell'SSH sull'NBT originale con la chiavetta e passo finale automatico. Nessuna parte e' stata ancora provata in auto con questa app.",
                     "Opening SSH on the original NBT with the stick, and the final step done by the app. No part has been tried in a car with this app yet."),
                 content,
                 Act(L.T("Controlla porte", "Check ports"), DoCheckPorts),
                 Act(L.T("Prepara chiavetta", "Prepare stick"), DoPrepareStick),
-                Act(L.T("Rendi SSH permanente", "Make SSH permanent"), DoMakePermanent, true));
+                Act(L.T("Rendi SSH permanente", "Make SSH permanent"), DoMakePermanent, true),
+                Act(L.T("Controlla servizi online", "Check online services"), DoCheckOnline),
+                Act(L.T("Ripara servizi online", "Fix online services"), () => DoOnlineFix(false)),
+                Act(L.T("Annulla riparazione", "Undo fix"), () => DoOnlineFix(true)));
+        }
+
+        private bool OnlineUnitOk()
+        {
+            if (_nbt == null || !_nbt.Connected)
+            {
+                Warn(L.T("Testata non collegata (pagina 1).", "Head unit not connected (page 1)."));
+                return false;
+            }
+            if (_unit != null && (_unit.IsEvo || !_unit.IsQnx))
+            {
+                Warn(L.T("Questa non e' un'NBT originale: non eseguito.", "This is not an original NBT: not run."));
+                return false;
+            }
+            return true;
+        }
+
+        private void ShowOnline(SshUnlock.OnlineState st)
+        {
+            Ui(() =>
+            {
+                _lOnline.Text = L.T("Servizi BMW online: ", "BMW online services: ") + st.Text();
+                _lOnline.ForeColor = st.Blocking ? Theme.Warn : Theme.Dim;
+                return true;
+            });
+        }
+
+        private void DoCheckOnline()
+        {
+            if (!OnlineUnitOk())
+            {
+                return;
+            }
+            Nbt nbt = _nbt!;
+            RunTask(L.T("Controllo dei servizi BMW online", "BMW online services check"), () => ShowOnline(SshUnlock.ReadOnline(nbt)));
+        }
+
+        private void DoOnlineFix(bool undo)
+        {
+            if (!OnlineUnitOk())
+            {
+                return;
+            }
+            if (!undo && _nbt!.Port != DiagNet.SshPort)
+            {
+                Warn(L.T("Serve il collegamento sulla porta 22 (SSH permanente, auto gia' andata a riposo una volta). Ora: porta ",
+                    "The connection on port 22 is needed (permanent SSH, car slept once already). Now: port ") + _nbt.Port
+                    + L.T(". La riparazione chiude la porta 31: da li' perderesti l'accesso.", ". The fix closes port 31: from there access would be lost."));
+                return;
+            }
+            string text = undo
+                ? L.T("Rimetto " + SshUnlock.SrmCfgOff + " al suo posto (" + SshUnlock.SrmCfg + "): dal prossimo avvio il file della chiavetta riparte (SSH anche sulla porta 31) e i servizi BMW online si fermano di nuovo. Procedo?",
+                    "I put " + SshUnlock.SrmCfgOff + " back in its place (" + SshUnlock.SrmCfg + "): from the next start the stick's file runs again (SSH also on port 31) and BMW online services stop again. Go ahead?")
+                : L.T("Sposto " + SshUnlock.SrmCfg + " in " + SshUnlock.SrmCfgOff + ", solo se e' quello del file della chiavetta. Dal prossimo avvio della testata (dopo il riposo dell'auto, o con \"Riavvia NBT\" in pagina 3 se il pacchetto e' installato) " +
+                    "il filtro di rete resta acceso e i servizi BMW online dovrebbero tornare; la porta 31 sparisce, l'SSH resta sulla porta 22. Fonte: issue #195 di nbt-android-auto (due utenti su F11 NBT_O16255A). Non provata in auto con questa app. Si annulla con \"Annulla riparazione\". Procedo?",
+                    "I move " + SshUnlock.SrmCfg + " to " + SshUnlock.SrmCfgOff + ", only if it is the stick file's one. From the next start of the head unit (after the car sleeps, or with \"Restart NBT\" on page 3 when the package is installed) " +
+                    "the network filter stays on and BMW online services should come back; port 31 goes away, SSH stays on port 22. Source: nbt-android-auto issue #195 (two users on F11 NBT_O16255A). Not tried in a car with this app. Undone with \"Undo fix\". Go ahead?");
+            if (!Confirm(text))
+            {
+                return;
+            }
+            Nbt nbt = _nbt!;
+            RunTask(undo ? L.T("Annullamento della riparazione dei servizi online", "Undo of the online services fix") : L.T("Riparazione dei servizi BMW online", "BMW online services fix"), () =>
+            {
+                SshUnlock.OnlineFix(nbt, undo);
+                ShowOnline(SshUnlock.ReadOnline(nbt));
+            });
         }
 
         private void FillDrives()
@@ -434,9 +512,9 @@ namespace NbtClassic.UI
             var profNote = Note(L.T(
                 "Per NBT ID3 lente o che si riavviano, vale per Android Auto e per CarPlay. Basso consumo: 30 fps, 800x480, decoder hardware, niente video in sottofondo, telefono preso solo quando apri la pagina. Vale dopo un riavvio.",
                 "For NBT ID3 units that are slow or restart, for both Android Auto and CarPlay. Low power: 30 fps, 800x480, hardware decoder, no background video, phone taken only when you open the page. Applies after a restart."));
-            var applyLp = Theme.Button(L.T("Profilo basso consumo (ID3)", "Low-power profile (ID3)"));
+            var applyLp = Theme.Button(L.T("Basso consumo (ID3)", "Low-power profile (ID3)"));
             applyLp.Click += (s, e) => DoApplyLowPower();
-            var defLp = Theme.Button(L.T("Valori predefiniti (60 fps / 720p)", "Defaults (60 fps / 720p)"));
+            var defLp = Theme.Button(L.T("Predefiniti (720p)", "Defaults (720p)"));
             defLp.Click += (s, e) => DoRestoreDefaults();
 
             _lOptions = Theme.Label("", Theme.Bold, Theme.Dim);

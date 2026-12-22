@@ -240,6 +240,15 @@ namespace NbtClassic.UI
             root.Controls.Add(logOuter, 0, 4);
             root.SetColumnSpan(logOuter, 2);
 
+            // a low window: the log gives up room to the pages (200 -> 120)
+            root.SizeChanged += (s, e) =>
+            {
+                int log = Math.Max(120, Math.Min(200, root.ClientSize.Height - 660));
+                if ((int)root.RowStyles[4].Height != log)
+                {
+                    root.RowStyles[4].Height = log;
+                }
+            };
             Controls.Add(root);
 
             _pages["connect"] = PageConnect();
@@ -300,10 +309,11 @@ namespace NbtClassic.UI
                 RowCount = 4,
                 BackColor = Theme.Back,
             };
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             t.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            t.RowStyles.Add(new RowStyle(SizeType.Absolute, 56));
+            t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             var head = Theme.Label(title, Theme.Heading);
             head.Margin = new Padding(0, 0, 0, 2);
             if (status == null)
@@ -319,17 +329,21 @@ namespace NbtClassic.UI
                 t.Controls.Add(line, 0, 0);
             }
             var desc = Theme.Label(description, Theme.Body, Theme.Dim);
-            desc.MaximumSize = new Size(920, 0);
+            // wraps at the width of the page (at most 920), never cut on the right
+            t.SizeChanged += (s, e) => desc.MaximumSize = new Size(Math.Max(200, Math.Min(920, t.ClientSize.Width - 10)), 0);
             desc.Margin = new Padding(0, 0, 0, 10);
             t.Controls.Add(desc, 0, 1);
             var card = new Card { Dock = DockStyle.Fill, Margin = new Padding(0) };
             Control inner = content is TextBox || content is ListView ? new Frame(content) : content;
             inner.Dock = DockStyle.Fill;
             card.Controls.Add(inner);
-            t.Controls.Add(card, 0, 2);
-            var bar = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Padding = new Padding(0, 12, 0, 0), BackColor = Theme.Back };
+            // lists and text fields keep a usable height: with less room the card scrolls inside the page
+            t.Controls.Add(new ScrollPane(card, w => card.Padding.Vertical + CardNeed(inner, w - card.Padding.Horizontal)) { Dock = DockStyle.Fill }, 0, 2);
+            // the buttons that do not fit the width go to a second line, the row grows with them
+            var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Padding = new Padding(0, 10, 0, 0), BackColor = Theme.Back };
             foreach (Button b in actions)
             {
+                b.Margin = new Padding(b.Margin.Left, 0, b.Margin.Right, 6);
                 bar.Controls.Add(b);
                 _actions.Add(b);
             }
@@ -337,6 +351,26 @@ namespace NbtClassic.UI
             var p = new Panel { Dock = DockStyle.Fill };
             p.Controls.Add(t);
             return p;
+        }
+
+        /// <summary>Height the content of a card needs at a given width: rows as tall as their content, 110 for each list or text field.</summary>
+        private static int CardNeed(Control c, int width)
+        {
+            if (c is not TableLayoutPanel t)
+            {
+                return 110;
+            }
+            int h = t.Padding.Vertical;
+            for (int i = 0; i < t.RowCount; i++)
+            {
+                Control? k = t.GetControlFromPosition(0, i);
+                if (k != null)
+                {
+                    h += k.Margin.Vertical + (t.RowStyles[i].SizeType == SizeType.Percent ? (k is Frame ? 110 : 0)
+                        : k.GetPreferredSize(new Size(width - k.Margin.Horizontal, 0)).Height);
+                }
+            }
+            return h;
         }
 
         private static FlowLayoutPanel Row(params Control[] controls)

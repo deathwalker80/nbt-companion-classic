@@ -174,6 +174,136 @@ namespace NbtClassic.Core
         }
 
         /// <summary>Terminal output without escape sequences and control characters, for the log.</summary>
+        // ------------------------------------------------------------------ BMW online services after the stick
+
+        /// <summary>
+        /// The start-up entry the HU Tool NBT-SSH file leaves on the head unit. srm loads /var/opt/sys/libsrm.so from it at
+        /// every start, and that library runs "pfctl -d" (packet filter off) and sshd on port 31 every 15 s; BMW's own online
+        /// connection runs through that filter, so My BMW, remote lock, BMW Online and the automatic clock stop. Reported and
+        /// fixed by owners in JayJay3071/nbt-android-auto #195 (F11, NBT_O16255A, 20-21/12/2026): the file moved aside and a
+        /// restart, with SSH on port 22. Same fix as NBT CarPlay 1.1.0 (kdrcoding), with its name for the moved file, so either
+        /// app can undo the other's. Not tried in a car with this app.
+        /// </summary>
+        public const string SrmCfg = "/var/opt/sys/srm.cfg";
+        public const string SrmCfgOff = "/var/opt/sys/srm.cfg.off";
+
+        /// <summary>The name used in the #195 thread for the same move done by hand.</summary>
+        public const string SrmCfgHand = "/var/opt/sys/srm.cfg.hutools-off";
+
+        /// <summary>srm.cfg is the unlock file's own entry; BMW's or another tool's entry is never touched.</summary>
+        public static bool IsUnlockEntry(string cfg)
+        {
+            return cfg.Contains("<SRM-config>") && cfg.Contains("/../var/opt/sys/libsrm<");
+        }
+
+        public sealed class OnlineState
+        {
+            /// <summary>Content of srm.cfg ("" = not there).</summary>
+            public string Active { get; set; } = "";
+
+            /// <summary>Content of srm.cfg.off ("" = not there).</summary>
+            public string Off { get; set; } = "";
+
+            public bool HandOff { get; set; }
+
+            public bool Blocking => IsUnlockEntry(Active);
+
+            public string Text()
+            {
+                if (Blocking)
+                {
+                    return L.T("ATTIVO: il file della chiavetta parte con la testata e spegne il filtro di rete da cui passano i servizi BMW online (My BMW, chiusura remota, BMW Online, ora automatica). \"Ripara servizi online\" lo sposta da parte.",
+                        "ACTIVE: the stick's file starts with the head unit and turns off the network filter BMW's online services run through (My BMW, remote lock, BMW Online, automatic clock). \"Fix online services\" moves it aside.");
+                }
+                if (Active.Trim().Length > 0)
+                {
+                    return L.T("c'e' un srm.cfg che NON e' quello del file della chiavetta: non lo tocco.", "there is an srm.cfg that is NOT the stick file's one: not touched.");
+                }
+                if (IsUnlockEntry(Off))
+                {
+                    return L.T("gia' riparato: il file della chiavetta e' spostato in ", "already fixed: the stick's file is moved to ") + SrmCfgOff
+                        + L.T(" (\"Annulla riparazione\" lo rimette).", " (\"Undo fix\" puts it back).");
+                }
+                if (HandOff)
+                {
+                    return L.T("gia' riparato a mano (", "already fixed by hand (") + SrmCfgHand + L.T("): non serve altro.", "): nothing else needed.");
+                }
+                return L.T("il file della chiavetta non e' attivo su questa testata: la riparazione non serve.", "the stick's file is not active on this head unit: the fix is not needed.");
+            }
+        }
+
+        private static string ReadText(Nbt nbt, string path)
+        {
+            if (!nbt.Test("test -f '" + Nbt.CheckedPath(path) + "'"))
+            {
+                return "";
+            }
+            byte[]? b = nbt.Cat(path);
+            return b == null ? "" : Encoding.UTF8.GetString(b);
+        }
+
+        /// <summary>Read only: srm.cfg, srm.cfg.off, the hand-moved name; /etc/inetd.conf to the log (where port 22 comes from).</summary>
+        public static OnlineState ReadOnline(Nbt nbt)
+        {
+            var st = new OnlineState
+            {
+                Active = ReadText(nbt, SrmCfg),
+                Off = ReadText(nbt, SrmCfgOff),
+                HandOff = nbt.Test("test -f '" + SrmCfgHand + "'"),
+            };
+            string inetd = ReadText(nbt, "/etc/inetd.conf");
+            Log.Write("srm.cfg: " + (st.Active.Length > 0 ? Clean(st.Active) : L.T("assente", "absent")));
+            Log.Write("srm.cfg.off: " + (st.Off.Length > 0 ? Clean(st.Off) : L.T("assente", "absent")) + (st.HandOff ? "; srm.cfg.hutools-off " + L.T("presente", "present") : ""));
+            Log.Write("/etc/inetd.conf: " + (inetd.Length > 0 ? Clean(inetd) : L.T("assente o non leggibile", "absent or not readable")));
+            Log.Write(L.T("Servizi BMW online: ", "BMW online services: ") + st.Text());
+            return st;
+        }
+
+        /// <summary>
+        /// Moves the stick file's start-up entry aside (undo: back). Only connected on port 22 (the fix closes port 31: on the
+        /// stick's SSH access would be lost), only the stick file's own entry, never over an existing file; checked after.
+        /// true = moved: it applies at the next start of the head unit.
+        /// </summary>
+        public static bool OnlineFix(Nbt nbt, bool undo)
+        {
+            if (!undo && nbt.Port != DiagNet.SshPort)
+            {
+                throw new StepException(L.T("La riparazione si fa collegati sulla porta 22 (SSH permanente, auto gia' andata a riposo una volta): chiude la porta 31 e da li' perderesti l'accesso. Nulla cambiato.",
+                    "The fix is done connected on port 22 (permanent SSH, car slept once already): it closes port 31 and from there access would be lost. Nothing changed."));
+            }
+            OnlineState st = ReadOnline(nbt);
+            string from = undo ? SrmCfgOff : SrmCfg;
+            string to = undo ? SrmCfg : SrmCfgOff;
+            string cfg = undo ? st.Off : st.Active;
+            if (cfg.Trim().Length == 0)
+            {
+                Log.Write(undo ? L.T("Riparazione non presente su questa testata: niente da annullare.", "The fix is not on this head unit: nothing to undo.")
+                    : st.Text());
+                return false;
+            }
+            if (!IsUnlockEntry(cfg))
+            {
+                throw new StepException(from + L.T(" non e' quello del file della chiavetta: non lo tocco. Nulla cambiato.", " is not the stick file's entry: not touched. Nothing changed."));
+            }
+            if ((undo ? st.Active : st.Off).Length > 0 || nbt.Test("test -e '" + to + "'"))
+            {
+                throw new StepException(to + L.T(" esiste gia': non lo sovrascrivo. Nulla cambiato.", " exists already: not overwritten. Nothing changed."));
+            }
+            nbt.Must("mv '" + from + "' '" + to + "'", 30);
+            string moved = ReadText(nbt, to);
+            if (moved != cfg || nbt.Test("test -e '" + from + "'"))
+            {
+                throw new StepException(L.T("La testata non ha preso lo spostamento come atteso: controlla ", "The head unit did not take the move as expected: check ") + from + " / " + to
+                    + L.T(" con \"Controlla servizi online\".", " with \"Check online services\"."));
+            }
+            Log.Write(undo
+                ? L.T("Annullata: il file della chiavetta ripartira' col prossimo avvio della testata (SSH anche sulla porta 31, servizi BMW online di nuovo fermi).",
+                    "Undone: the stick's file starts again with the next start of the head unit (SSH also on port 31, BMW online services stopped again).")
+                : L.T("Fatto: dal prossimo avvio della testata il file della chiavetta non parte piu', il filtro di rete resta acceso e la porta 31 sparisce; l'SSH resta sulla porta 22.",
+                    "Done: from the next start of the head unit the stick's file no longer starts, the network filter stays on and port 31 is gone; SSH stays on port 22."));
+            return true;
+        }
+
         public static string Clean(string s)
         {
             s = Regex.Replace(s, @"\x1B\[[0-9;?]*[A-Za-z]", "");
