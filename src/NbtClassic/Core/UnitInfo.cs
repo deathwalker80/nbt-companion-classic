@@ -18,6 +18,12 @@ namespace NbtClassic.Core
         /// <summary>Full text of the read, for the diagnostic zip (versions.txt).</summary>
         public string Raw { get; set; } = "";
 
+        /// <summary>
+        /// NBT_B....: few reports in JayJay3071/nbt-android-auto (question #258 on NBT_B13185A; NBT_B13322A with sound
+        /// through F6).
+        /// </summary>
+        public bool EarlySoftware => Regex.IsMatch(NbtVersion, "^NBT_B[0-9]");
+
         public string Family
         {
             get

@@ -131,8 +131,9 @@ namespace NbtClassic.UI
             List<System.Net.IPAddress> ll = DiagNet.LinkLocalAddresses();
             if (ll.Count == 0)
             {
-                throw new StepException(L.T("Nessuna scheda di rete con indirizzo 169.254.x.x: collega il cavo ENET e aspetta che Windows assegni l'indirizzo.",
-                    "No network adapter with a 169.254.x.x address: plug the ENET cable and wait for Windows to assign the address."));
+                string why = CarCheck.Of(CarCheck.ReadAdapters(), false, false).Text();
+                Ui(() => _connectInfo.Text = why);
+                throw new StepException(why.TrimEnd());
             }
             Log.Write(L.T("Schede 169.254: ", "169.254 adapters: ") + string.Join(", ", ll));
             string h22 = DiagNet.FindPort(configured, DiagNet.SshPort, 1500) ?? "";
@@ -150,7 +151,7 @@ namespace NbtClassic.UI
                 + L.T("Gateway HSFZ: ", "HSFZ gateway: ") + (_disc?.Gateway ?? "-") + "\r\n"
                 + "SSH 22: " + (_port22 ? L.T("aperta", "open") : L.T("chiusa", "closed")) + "\r\n"
                 + "SSH 31: " + (_port31 ? L.T("aperta (chiavetta inserita)", "open (stick in)") : L.T("chiusa", "closed")) + "\r\n"
-                + (ep == null ? L.T("SSH chiuso: vedi la pagina 2.\r\n", "SSH closed: see page 2.\r\n") : "");
+                + (ep == null ? "\r\n" + CarCheck.Of(CarCheck.ReadAdapters(), _disc != null, false).Text() : "");
             Ui(() => _connectInfo.Text = text);
             Ui(() =>
             {
@@ -184,7 +185,7 @@ namespace NbtClassic.UI
             RunTask(auto ? L.T("Collegamento automatico", "Automatic connection") : L.T("Collegamento", "Connection"), () =>
             {
                 SshEndpoint ep = FindUnit(configured)
-                    ?? throw new StepException(L.T("SSH chiuso (porte 22 e 31): vedi la pagina 2.", "SSH closed (ports 22 and 31): see page 2."));
+                    ?? throw new StepException(CarCheck.Of(CarCheck.ReadAdapters(), _disc != null, false).Text().TrimEnd());
                 _nbt?.Dispose();
                 _nbt = null;
                 try
@@ -658,7 +659,12 @@ namespace NbtClassic.UI
                 return;
             }
             string now = _installed != null ? _installed.Summary() : L.T("non letto", "not read");
-            if (!Confirm(L.T("Installo ", "Install ") + rel.Tag + (rel.Prerelease ? " (pre-release)" : "") + L.T(" sulla testata?\n\nOra: ", " on the head unit?\n\nNow: ") + now
+            string old = _unit != null && _unit.EarlySoftware
+                ? L.T("ATTENZIONE: software molto vecchio (", "WARNING: very old software (") + _unit.NbtVersion
+                    + L.T("). Per le versioni NBT_B ci sono poche conferme: su NBT_B13322A un utente ha avuto la musica solo con la sorgente F6 (pagina 4). Puo' non funzionare.\n\n",
+                        "). There are few reports for NBT_B versions: on NBT_B13322A one user had music only with source F6 (page 4). It may not work.\n\n")
+                : "";
+            if (!Confirm(old + L.T("Installo ", "Install ") + rel.Tag + (rel.Prerelease ? " (pre-release)" : "") + L.T(" sulla testata?\n\nOra: ", " on the head unit?\n\nNow: ") + now
                 + L.T("\n\nSoftware di terzi provato dal suo autore su una sola auto. Scrive solo nelle due cartelle del pacchetto; si toglie con \"Rimuovi\".",
                     "\n\nThird-party software tried by its author on one car only. It writes only in the two package folders; \"Uninstall\" removes it.")))
             {
