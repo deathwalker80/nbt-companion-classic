@@ -32,6 +32,7 @@ namespace NbtClassic.UI
         private Label _lProfile = null!;
         private Label _lSlots = null!;
         private Label _lOptions = null!;
+        private Label _lKnob = null!;
         private AaProfile? _profile;
 
         // diagnostics
@@ -244,7 +245,10 @@ namespace NbtClassic.UI
             steps.ReadOnly = true;
             steps.BackColor = Theme.Back;
             steps.Text = L.T(
-                "L'NBT di fabbrica non accetta l'SSH. Via documentata senza smontare la testata (guida \"Enable SSH\" di Bimmerfest, provata dal suo autore su NBT ID4 fino ai livelli 2018):\n" +
+                "VIA VELOCE, DAL CAVO ENET (senza chiavetta): \"Apri SSH dal cavo\" scarica NBT Tool di MMSA TECH dalla sua pagina GitHub, controlla lo SHA-256 e lo avvia. In auto: quadro acceso, cavo ENET, E-Sys e ISTA chiusi. " +
+                "In NBT Tool, prima scheda: FIND CAR, poi OPEN SSH. Appena la porta 22 risponde questa app si collega da sola. L'SSH resta aperto fino al riavvio della testata: dopo un riavvio, se serve ancora, si ripete. " +
+                "Android Auto / CarPlay una volta installato non ha bisogno dell'SSH. Secondo il suo autore e' provato su oltre 30 auto; con questa app non ancora.\n\n" +
+                "VIA CON LA CHIAVETTA (SSH permanente). L'NBT di fabbrica non accetta l'SSH. Via documentata senza smontare la testata (guida \"Enable SSH\" di Bimmerfest, provata dal suo autore su NBT ID4 fino ai livelli 2018):\n" +
                 "1. Un file UPDxxxxx.bin generato da HU Tool (Patching -> NBT-SSH -> Generate). HU Tool e' un programma chiuso di terzi: l'app NON lo contiene e NON genera il file.\n" +
                 "2. \"Prepara chiavetta\": copia quel file su una chiavetta FAT32 vuota col nome UPD + 5 cifre (proposte: le ultime 5 del telaio) e lo rilegge.\n" +
                 "3. In auto, quadro acceso, cavo ENET collegato: chiavetta nella USB, iDrive -> Impostazioni -> Aggiornamento software -> Aggiorna software. Finisce con un errore: e' normale.\n" +
@@ -255,7 +259,10 @@ namespace NbtClassic.UI
                 "Servizi BMW online fermi dopo lo sblocco (My BMW, chiusura remota, BMW Online, ora automatica): il file della chiavetta resta sulla testata (" + SshUnlock.SrmCfg + ") e a ogni avvio spegne il filtro di rete da cui passano. " +
                 "\"Ripara servizi online\" lo sposta in " + SshUnlock.SrmCfgOff + " (solo collegati sulla porta 22, perche' la porta 31 sparisce); vale dal prossimo avvio della testata. \"Annulla riparazione\" lo rimette. " +
                 "Fonte: JayJay3071/nbt-android-auto issue #195 (provato da due utenti su F11 NBT_O16255A); stessa riparazione di NBT CarPlay 1.1.0. Non provata in auto con questa app.",
-                "The stock NBT does not accept SSH. Documented way without opening the head unit (Bimmerfest \"Enable SSH\" guide, tested by its author on NBT ID4 up to 2018 levels):\n" +
+                "QUICK WAY, OVER THE ENET CABLE (no stick): \"Open SSH over ENET\" downloads NBT Tool by MMSA TECH from its GitHub page, checks the SHA-256 and starts it. In the car: ignition on, ENET cable in, E-Sys and ISTA closed. " +
+                "In NBT Tool, first tab: FIND CAR, then OPEN SSH. As soon as port 22 answers this app connects by itself. SSH stays open until the head unit restarts: after a restart, if still needed, do it again. " +
+                "Once installed, Android Auto / CarPlay does not need SSH. According to its author it is tested on 30+ cars; with this app not yet.\n\n" +
+                "WAY WITH THE USB STICK (permanent SSH). The stock NBT does not accept SSH. Documented way without opening the head unit (Bimmerfest \"Enable SSH\" guide, tested by its author on NBT ID4 up to 2018 levels):\n" +
                 "1. A file UPDxxxxx.bin made by HU Tool (Patching -> NBT-SSH -> Generate). HU Tool is a closed third-party program: the app does NOT contain it and does NOT make the file.\n" +
                 "2. \"Prepare stick\": copies that file to an empty FAT32 stick named UPD + 5 digits (proposed: the last 5 of the VIN) and reads it back.\n" +
                 "3. In the car, ignition on, ENET cable in: stick in the USB port, iDrive -> Settings -> Software update -> Update software. It ends with an error: that is normal.\n" +
@@ -299,15 +306,36 @@ namespace NbtClassic.UI
 
             Control content = Grid((_lPorts, 0), (_lOnline, 0), (form, 0), (steps, 100));
             return Page(L.T("In sviluppo", "Under development"), Theme.Warn, L.T("SSH: apertura", "SSH: opening"),
-                L.T("Apertura dell'SSH sull'NBT originale con la chiavetta e passo finale automatico. Nessuna parte e' stata ancora provata in auto con questa app.",
-                    "Opening SSH on the original NBT with the stick, and the final step done by the app. No part has been tried in a car with this app yet."),
+                L.T("Apertura dell'SSH sull'NBT originale: dal cavo ENET (fino al riavvio) o con la chiavetta (permanente). Nessuna parte e' stata ancora provata in auto con questa app.",
+                    "Opening SSH on the original NBT: over the ENET cable (until a restart) or with the stick (permanent). No part has been tried in a car with this app yet."),
                 content,
+                Act(L.T("Apri SSH dal cavo", "Open SSH over ENET"), DoOpenOverEnet, true),
                 Act(L.T("Controlla porte", "Check ports"), DoCheckPorts),
                 Act(L.T("Prepara chiavetta", "Prepare stick"), DoPrepareStick),
-                Act(L.T("Rendi SSH permanente", "Make SSH permanent"), DoMakePermanent, true),
+                Act(L.T("Rendi SSH permanente", "Make SSH permanent"), DoMakePermanent),
                 Act(L.T("Controlla servizi online", "Check online services"), DoCheckOnline),
                 Act(L.T("Ripara servizi online", "Fix online services"), () => DoOnlineFix(false)),
                 Act(L.T("Annulla riparazione", "Undo fix"), () => DoOnlineFix(true)));
+        }
+
+        private void DoOpenOverEnet()
+        {
+            if (!Confirm(L.T("Scarico NBT Tool di MMSA TECH (programma libero di terzi, GPL-3.0, circa 32 MB) da " + EnetSshTool.Page + ", controllo lo SHA-256 pubblicato da GitHub e lo avvio cosi' com'e'.\n\n" +
+                    "In NBT Tool usa solo la prima scheda: FIND CAR, poi OPEN SSH. Le altre schede (xDrive, lingua, app) modificano altro e non servono.\n\n" +
+                    "Quadro acceso, cavo ENET inserito, E-Sys e ISTA chiusi. Procedo?",
+                    "I download NBT Tool by MMSA TECH (free third-party program, GPL-3.0, about 32 MB) from " + EnetSshTool.Page + ", check the SHA-256 published by GitHub and start it unchanged.\n\n" +
+                    "In NBT Tool use only the first tab: FIND CAR, then OPEN SSH. The other tabs (xDrive, language, apps) change other things and are not needed.\n\n" +
+                    "Ignition on, ENET cable in, E-Sys and ISTA closed. Go ahead?")))
+            {
+                return;
+            }
+            RunTask(L.T("SSH dal cavo ENET", "SSH over ENET"), () =>
+            {
+                string path = EnetSshTool.Get(out string version);
+                EnetSshTool.Start(path);
+                Log.Write("NBT Tool " + version + L.T(" avviato: FIND CAR, poi OPEN SSH. Quando la porta 22 risponde questa app si collega da sola.",
+                    " started: FIND CAR, then OPEN SSH. When port 22 answers this app connects by itself."));
+            }, false);
         }
 
         private bool OnlineUnitOk()
@@ -487,8 +515,8 @@ namespace NbtClassic.UI
 
             Control content = Grid((_lInstalled, 0), (_cPre, 0), (_relList, 45), (_relNotes, 55), (gw, 0));
             return Page(L.T("Terze parti, pre-release", "Third party, pre-release"), Theme.Warn, "Android Auto / CarPlay (JayJay3071)",
-                L.T("Pacchetto di JayJay3071/nbt-android-auto (Android Auto e CarPlay via USB per l'NBT originale; parti di valinet e di NBT-AAD). L'app scarica lo zip della release su questo PC, controlla SHA-256 di GitHub, SHA256SUMS e ogni file del manifest, poi lo installa con la stessa procedura del suo installer: solo in NbtAndroidAutoRT e Plugins/NbtAndroidAuto, ogni file scritto, riletto e solo dopo rinominato. Secondo l'autore e' provato su una sola auto (BMW F07 2014). Dopo l'installazione serve un riavvio della testata.",
-                    "Package of JayJay3071/nbt-android-auto (Android Auto and CarPlay over USB for the original NBT; parts by valinet and NBT-AAD). The app downloads the release zip onto this PC, checks GitHub's SHA-256, SHA256SUMS and every file of the manifest, then installs it with the same procedure as its installer: only in NbtAndroidAutoRT and Plugins/NbtAndroidAuto, every file written, read back and only then renamed. According to the author it is tested on one car only (BMW F07 2014). A restart of the head unit is needed after installing."),
+                L.T("Pacchetto di JayJay3071/nbt-android-auto (Android Auto e CarPlay via USB per l'NBT originale; parti di valinet e di NBT-AAD). L'app scarica lo zip della release su questo PC, controlla SHA-256 di GitHub, SHA256SUMS e ogni file del manifest, poi lo installa con la stessa procedura del suo installer: solo in NbtAndroidAutoRT e Plugins/NbtAndroidAuto, ogni file scritto, riletto e solo dopo rinominato. Secondo l'autore e' provato su una sola auto (BMW F07 2014). Dopo l'installazione serve un riavvio della testata. ATTENZIONE: su alcune auto aprire le telecamere laterali o dall'alto con Android Auto / CarPlay in funzione riavvia la testata (difetto del pacchetto, non ancora corretto in una release).",
+                    "Package of JayJay3071/nbt-android-auto (Android Auto and CarPlay over USB for the original NBT; parts by valinet and NBT-AAD). The app downloads the release zip onto this PC, checks GitHub's SHA-256, SHA256SUMS and every file of the manifest, then installs it with the same procedure as its installer: only in NbtAndroidAutoRT and Plugins/NbtAndroidAuto, every file written, read back and only then renamed. According to the author it is tested on one car only (BMW F07 2014). A restart of the head unit is needed after installing. WARNING: on some cars opening the side or top view cameras while Android Auto / CarPlay runs restarts the head unit (fault of the package, not fixed in a release yet)."),
                 content,
                 Act(L.T("Aggiorna elenco", "Refresh list"), () => RunTask(L.T("Elenco delle release", "Release list"), LoadReleases, false)),
                 Act(L.T("Installa / aggiorna", "Install / update"), DoInstall, true),
@@ -525,21 +553,35 @@ namespace NbtClassic.UI
             var optNote = Note(L.T(
                 "Solo per due problemi precisi, dalla 2026.12.14: iPhone che si scollega subito, piu' volte di fila (500 mA); indicazioni che si sentono e musica no (F6).",
                 "Only for two specific problems, since 2026.12.14: an iPhone that disconnects at once, again and again (500 mA); prompts are heard and music is not (F6)."));
-            _actions.AddRange(new[] { back, applyLp, defLp, ma, audio });
+
+            _lKnob = Theme.Label("", Theme.Bold, Theme.Dim);
+            var knobFix = Theme.Button(L.T("Ripara controller", "Fix controller"));
+            knobFix.Click += (s, e) => DoKnobFix(true);
+            var knobUndo = Theme.Button(L.T("Annulla", "Undo"));
+            knobUndo.Click += (s, e) => DoKnobFix(false);
+            var knobNote = Note(L.T(
+                "Se la manopola non fa niente in Android Auto / CarPlay (NBT 2012-2013).",
+                "When the controller does nothing in Android Auto / CarPlay (NBT 2012-2013)."));
+            _actions.AddRange(new[] { back, applyLp, defLp, ma, audio, knobFix, knobUndo });
 
             // side by side, so that the page also fits the smallest window
             profNote.MaximumSize = new Size(440, 0);
             optNote.MaximumSize = new Size(290, 0);
-            var columns = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, AutoSize = true, BackColor = Theme.Panel, Margin = new Padding(0) };
+            slotNote.MaximumSize = new Size(440, 0);
+            _lSlots.MaximumSize = new Size(440, 0);
+            knobNote.MaximumSize = new Size(290, 0);
+            _lKnob.MaximumSize = new Size(290, 0);
+            var columns = new TableLayoutPanel { ColumnCount = 2, RowCount = 2, AutoSize = true, BackColor = Theme.Panel, Margin = new Padding(0) };
             columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60));
             columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40));
-            columns.Controls.Add(Column(Section(L.T("Prestazioni", "Performance")), profNote, Row(applyLp, defLp), _lProfile), 0, 0);
-            columns.Controls.Add(Column(Section(L.T("Opzioni", "Options")), optNote, Row(ma, audio), _lOptions), 1, 0);
+            columns.Controls.Add(Column(Section(L.T("Le due versioni", "The two versions")), slotNote, Row(back), _lSlots), 0, 0);
+            columns.Controls.Add(Column(Section(L.T("Controller iDrive", "iDrive controller")), knobNote, Row(knobFix, knobUndo), _lKnob), 1, 0);
+            columns.Controls.Add(Column(Section(L.T("Prestazioni", "Performance")), profNote, Row(applyLp, defLp), _lProfile), 0, 1);
+            columns.Controls.Add(Column(Section(L.T("Opzioni", "Options")), optNote, Row(ma, audio), _lOptions), 1, 1);
 
-            Control content = Grid((Section(L.T("Le due versioni", "The two versions")), 0), (slotNote, 0), (Row(back), 0), (_lSlots, 0),
-                (columns, 0), (new Panel(), 100));
+            Control content = Grid((columns, 0), (new Panel(), 100));
             return Page(null, Theme.Text, L.T("Versioni e opzioni", "Versions and options"),
-                L.T("Scrive solo i file di impostazione del pacchetto in NbtAndroidAutoRT, gli stessi del menu iDrive.", "It only writes the settings files of the package in NbtAndroidAutoRT, the same ones as the iDrive menu."),
+                L.T("Scrive solo i file di impostazione del pacchetto in NbtAndroidAutoRT, gli stessi del menu iDrive; per il controller una riga in boot.sh.", "It only writes the settings files of the package in NbtAndroidAutoRT, the same ones as the iDrive menu; for the controller one line in boot.sh."),
                 content,
                 Act(L.T("Rileggi stato", "Read state again"), () => RunTask(L.T("Lettura dello stato", "State"), ReadAaState), true),
                 Act(L.T("Riavvia NBT", "Restart NBT"), DoRestart));
@@ -699,7 +741,7 @@ namespace NbtClassic.UI
             try
             {
                 AaInstaller.RestartFromPc(host, gateway);
-                next += L.T("La testata si riavvia (circa un minuto).", "The head unit is restarting (about a minute).");
+                next += L.T("La testata si riavvia (circa un minuto). Se avevi aperto l'SSH dal cavo ENET si richiude: riaprilo dalla pagina 2.", "The head unit is restarting (about a minute). SSH opened over the ENET cable closes: open it again on page 2.");
             }
             catch (StepException ex)
             {
@@ -758,6 +800,32 @@ namespace NbtClassic.UI
                 AaInstaller.SwitchSlot(_nbt!);
                 ReadAaState();
                 AskRestart(gateway);
+            });
+        }
+
+        private void DoKnobFix(bool on)
+        {
+            if (!RequireInstalled() || !TryGateway(out string gateway))
+            {
+                return;
+            }
+            if (!Confirm(on
+                ? L.T("Alcune NBT 2012-2013 hanno una versione piu' vecchia del collegamento del controller (4.3) di quella che il pacchetto chiede (4.4). Aggiungo una riga in boot.sh dei due slot (NBT_MOST_MINOR=3), SOLO se il log della testata mostra questo difetto; gli aggiornamenti fatti con questa app la conservano. "
+                        + "Confermata da piu' proprietari nei progetti di JayJay3071 e valinet; con questa app non ancora provata in auto. Non risolve la musica muta. Vale dopo un riavvio.\n\nProcedo?",
+                    "Some 2012-2013 NBT units have an older version of the controller link (4.3) than the one the package asks for (4.4). I add one line to boot.sh of the two slots (NBT_MOST_MINOR=3), ONLY if the head unit's log shows this fault; updates made with this app keep it. "
+                        + "Confirmed by several owners in the projects of JayJay3071 and valinet; not tried in a car with this app yet. It does not solve silent music. It applies after a restart.\n\nGo ahead?")
+                : L.T("Tolgo la riga del controller da boot.sh dei due slot? Vale dopo un riavvio.", "Remove the controller line from boot.sh of the two slots? It applies after a restart.")))
+            {
+                return;
+            }
+            RunTask(on ? L.T("Riparazione del controller iDrive", "iDrive controller fix") : L.T("Annullamento della riparazione del controller", "Undo of the controller fix"), () =>
+            {
+                bool written = AaInstaller.SetKnobFix(_nbt!, on);
+                ReadAaState();
+                if (written)
+                {
+                    AskRestart(gateway);
+                }
             });
         }
 
@@ -1003,7 +1071,7 @@ namespace NbtClassic.UI
         {
             if (_lPorts != null && !_lPorts.IsDisposed)
             {
-                _lPorts.Text = "SSH 22: " + (_port22 ? L.T("aperta (permanente)", "open (permanent)") : L.T("chiusa", "closed"))
+                _lPorts.Text = "SSH 22: " + (_port22 ? L.T("aperta", "open") : L.T("chiusa", "closed"))
                     + "   |   SSH 31: " + (_port31 ? L.T("aperta (chiavetta inserita)", "open (stick in)") : L.T("chiusa", "closed"))
                     + (_nbt != null && _nbt.Connected ? L.T("   |   collegato sulla ", "   |   connected on port ") + _nbt.Port : "");
                 _lPorts.ForeColor = _port22 ? Theme.Good : _port31 ? Theme.Warn : Theme.Dim;
@@ -1026,6 +1094,12 @@ namespace NbtClassic.UI
                     ? L.T("Ora: iPhone ", "Now: iPhone ") + (_installed.Iphone500 ? "500 mA" : L.T("1 A (predefinito)", "1 A (default)"))
                         + ", audio " + (_installed.AudioF6 ? "F6" : L.T("F3 (predefinito)", "F3 (default)"))
                     : L.T("Non letto (installa e collega la testata)", "Not read (install and connect the head unit)");
+            }
+            if (_lKnob != null && !_lKnob.IsDisposed)
+            {
+                bool slots = _installed != null && _installed.Installed && _installed.Slots;
+                _lKnob.Text = slots ? L.T("Ora: ", "Now: ") + _installed!.KnobText() : L.T("Non letto (serve la 2026.12.14 o successiva)", "Not read (2026.12.14 or later is needed)");
+                _lKnob.ForeColor = slots && _installed!.Knob == KnobLink.NeedsFix ? Theme.Warn : Theme.Dim;
             }
             if (_lProfile != null && !_lProfile.IsDisposed)
             {

@@ -133,6 +133,11 @@ namespace NbtClassic.Core
 
         private static void RequireCompatible(Nbt nbt, AaPackage pkg)
         {
+            if (AaPackage.TooOld(pkg.Version))
+            {
+                throw new StepException(L.T("La ", "Version ") + pkg.Version + L.T(" non viene installata: le versioni fino alla 2026.11.28 non hanno protezioni contro i riavvii continui. Niente e' stato scritto.",
+                    " is not installed: versions up to 2026.11.28 have no protection against a restart loop. Nothing was written."));
+            }
             InstalledAa now = ReadInstalled(nbt);
             if (NeedsUninstallFirst(now, pkg))
             {
@@ -155,6 +160,11 @@ namespace NbtClassic.Core
                 + (running.HasValue ? char.ToUpperInvariant(running.Value).ToString() : L.T("nessuno", "none")) + ")");
             List<PayloadFile> plugin = pkg.Files.Where(f => f.Target.StartsWith(Plugin + "/", StringComparison.Ordinal)).ToList();
             List<PayloadFile> rest = pkg.Files.Where(f => !f.Target.StartsWith(Plugin + "/", StringComparison.Ordinal)).ToList();
+
+            if (AnyKnobFix(nbt))
+            {
+                rest = rest.Select(f => KeepKnobFix(f, pkg)).ToList();
+            }
 
             // 1. the mark first: until the slot is complete the loader does not start it; a new version proves itself again
             nbt.Must("mkdir -p '" + dir + "' && touch '" + dir + "/" + SlotMark + "' && rm -f '" + dir + "/" + SlotProven + "'", 30);

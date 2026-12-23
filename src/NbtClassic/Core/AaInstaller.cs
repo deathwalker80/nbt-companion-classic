@@ -40,6 +40,11 @@ namespace NbtClassic.Core
         public bool Iphone500 { get; set; }
         public bool AudioF6 { get; set; }
 
+        /// <summary>The iDrive controller line for older NBT software is in boot.sh of the selected slot.</summary>
+        public bool KnobFix { get; set; }
+
+        public KnobLink Knob { get; set; } = KnobLink.Unknown;
+
         public AaSlot SelectedSlot
         {
             get { return Selected == 'b' ? SlotB : SlotA; }
@@ -48,6 +53,20 @@ namespace NbtClassic.Core
         public AaSlot OtherSlot
         {
             get { return Selected == 'b' ? SlotA : SlotB; }
+        }
+
+        /// <summary>State of the iDrive controller in Android Auto / CarPlay, in words.</summary>
+        public string KnobText()
+        {
+            string t = Knob switch
+            {
+                KnobLink.Up => L.T("collegato", "connected"),
+                KnobLink.NeedsFix => KnobFix ? L.T("non collegato (riavvia la testata)", "not connected (restart the head unit)")
+                    : L.T("NON collegato: software NBT vecchio, usa \"Ripara controller\"", "NOT connected: older NBT software, use \"Fix controller\""),
+                KnobLink.OtherProblem => L.T("non collegato, per un altro motivo (salva i log)", "not connected, for another reason (save the logs)"),
+                _ => L.T("nessun dato da quando la testata e' accesa", "no data since the head unit started"),
+            };
+            return t + (KnobFix ? L.T(" - riparazione presente", " - fix in place") : "");
         }
 
         /// <summary>State of the two slots in words, one part per slot.</summary>
@@ -199,6 +218,8 @@ namespace NbtClassic.Core
                 {
                     (i.Running, i.Selected) = ReadSlotState(nbt);
                     i.Version = i.SelectedSlot.Version;
+                    i.KnobFix = HasKnobFix(ReadBootScript(nbt, i.Selected));
+                    i.Knob = ReadKnob(nbt);
                 }
                 byte[]? g = nbt.Cat(Rt + "/gateway");
                 i.Gateway = g != null ? CheckedGateway(Encoding.ASCII.GetString(g), false) : "";
@@ -209,6 +230,7 @@ namespace NbtClassic.Core
             if (i.Slots)
             {
                 Log.Write(i.SlotSummary());
+                Log.Write(L.T("Controller iDrive in Android Auto / CarPlay: ", "iDrive controller in Android Auto / CarPlay: ") + i.KnobText());
             }
             if (i.NbtAadPresent)
             {

@@ -50,6 +50,17 @@ namespace NbtClassic.Core
         public const string SlotPrefix = "{slot}/";
 
         /// <summary>
+        /// Oldest version offered and installed. Up to 2026.11.28 a crash at the start could leave the head unit in a restart
+        /// loop, with nothing to fall back on (nbt-android-auto #59: unit replaced; cause not established).
+        /// </summary>
+        public const string OldestVersion = "2026.12.08";
+
+        public static bool TooOld(string version)
+        {
+            return CompareVersions(version.TrimStart('v'), OldestVersion) < 0;
+        }
+
+        /// <summary>
         /// SHA-256 of the nbt_aa_installer.py versions whose procedure this app reproduces (read on 30/11 and
         /// 22/12/2026; the app does the steps that belong to the layout of the package: one folder, or two slots).
         /// A release with another installer is used only after the user approves it.

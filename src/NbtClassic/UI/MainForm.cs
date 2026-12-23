@@ -613,10 +613,16 @@ namespace NbtClassic.UI
         private void LoadReleases()
         {
             List<GhRelease> all = GitHub.Releases(AaPackage.Repo);
-            _releases = all.Where(r => AaPackage.ZipAsset(r) != null).ToList();
+            List<GhRelease> packages = all.Where(r => AaPackage.ZipAsset(r) != null).ToList();
+            _releases = packages.Where(r => !AaPackage.TooOld(r.Tag)).ToList();
             GhRelease? latest = _releases.FirstOrDefault();
             Log.Write(AaPackage.Repo + ": " + _releases.Count + L.T(" pubblicazioni con il pacchetto. Ultima: ", " publications with the package. Latest: ")
                 + (latest != null ? latest.Tag + (latest.Prerelease ? " (pre-release)" : "") + ", " + latest.Published.ToString("yyyy-MM-dd HH:mm") + " UTC" : "-"));
+            if (packages.Count > _releases.Count)
+            {
+                Log.Write((packages.Count - _releases.Count) + L.T(" versioni precedenti alla ", " versions before ") + AaPackage.OldestVersion
+                    + L.T(" non mostrate: senza protezioni contro i riavvii continui, l'app non le installa.", " not shown: without protection against a restart loop, the app does not install them."));
+            }
             BeginInvoke(new Action(FillReleaseList));
         }
     }

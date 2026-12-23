@@ -185,10 +185,16 @@ namespace NbtClassic.Core
             {
                 Log.Write(asset.Name + L.T(": GitHub non pubblica lo SHA-256; scaricato ", ": GitHub publishes no SHA-256; downloaded ") + sha);
             }
-            string dir = Path.Combine(AppPaths.Downloads, Safe(rel.Tag));
-            Directory.CreateDirectory(dir);
-            File.WriteAllBytes(Path.Combine(dir, asset.Name), data);
+            string path = AssetPath(rel, asset);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllBytes(path, data);
             return data;
+        }
+
+        /// <summary>Where DownloadAsset keeps the file on this PC.</summary>
+        public static string AssetPath(GhRelease rel, GhAsset asset)
+        {
+            return Path.Combine(AppPaths.Downloads, Safe(rel.Tag), Safe(asset.Name));
         }
 
         private static string Safe(string s)

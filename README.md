@@ -13,13 +13,21 @@ sysetshell with prompts), with the real release zips of JayJay3071 (2026.11.10.2
 |---|---|
 | 1 Connection | Finds the car (HSFZ identification, UDP 6811: VIN and gateway), checks SSH ports 22 and 31, logs in as `root` (address `169.254.199.99` and the NBT / NBT EVO default password pre-filled and editable; the password is never saved), reads what the unit is: `uname`, NBT version from the system log, HMI version (`/opt/hmi/data/ro/version.txt`), clock (a year before 2020 is flagged: Android Auto then drops the phone), and an NBT EVO (`/net/hu-omap`) is refused. **Automatic connection** with the cable in: port 22 first, then 31. |
 | 2 SSH: opening | See below. |
-| 3 Android Auto / CarPlay | Lists the releases and pre-releases of JayJay3071/nbt-android-auto, downloads `NBT-AndroidAuto-Python-<version>.zip`, checks GitHub's SHA-256, `SHA256SUMS.txt` and every file of `payload/manifest.json` (SHA-256 and size), refuses targets outside `/var/opt/hmi/data/rw/NbtAndroidAutoRT` and `/var/opt/hmi/data/rw/Plugins/NbtAndroidAuto`. Since 2026.12.14 the package has **two slots**: the install goes into the one not running, with the same steps as `nbt_aa_installer.py` 2026.12.14 (`unproven` mark, files, `version`, slot file, loader swapped in with two renames; files already equal are not written again). On the first start of a new version leave the ignition on for 2 minutes. A package up to 2026.11.28 is never overwritten by a newer one: the app removes it, restarts the head unit and asks to press Install again. Older packages (one folder) install with the steps of 2026.11.28: preflight (QNX, NmeCmdLine, Cinemo configuration, writable data folder, NbtAad warning), every file written as `.tmp`, read back byte for byte, `chmod`, renamed; plugin manifest last; `vid.dpi`, `disabled` removed, `iap.off` removed (sound on), `decoder.hw` only at the first install, gateway file for "Restart NBT", `VERSION`. The procedure is known for the installer versions of 2026.11.10.2, 2026.11.24, 2026.11.24.2/26, 2026.11.28, 2026.12.08 and 2026.12.14 (SHA-256 of `nbt_aa_installer.py`); a release with another installer is installed only after the user approves it. Going back to an older version asks first. **Uninstall**: stops the service and removes exactly the two folders. **Restart NBT**: `nbt_reset` of the package (UDS `11 01`; since 2026.12.14 to the head unit's own diagnostic server, before that through the gateway, HSFZ 6801), first its own dry run `-n`; without `nbt_reset` on the head unit the app sends it through the gateway; never `/sbin/shutdown`. |
-| 4 Versions and options | What is in slot A and slot B, and back to the other slot (a slot that is incomplete or whose first start was cut short is refused). Low-power profile for ID3 or defaults. Two options of 2026.12.14: iPhone at 500 mA, audio source F6. |
+| 3 Android Auto / CarPlay | Lists the releases and pre-releases of JayJay3071/nbt-android-auto, downloads `NBT-AndroidAuto-Python-<version>.zip`, checks GitHub's SHA-256, `SHA256SUMS.txt` and every file of `payload/manifest.json` (SHA-256 and size), refuses targets outside `/var/opt/hmi/data/rw/NbtAndroidAutoRT` and `/var/opt/hmi/data/rw/Plugins/NbtAndroidAuto`. Since 2026.12.14 the package has **two slots**: the install goes into the one not running, with the same steps as `nbt_aa_installer.py` 2026.12.14 (`unproven` mark, files, `version`, slot file, loader swapped in with two renames; files already equal are not written again). On the first start of a new version leave the ignition on for 2 minutes. A package up to 2026.11.28 is never overwritten by a newer one: the app removes it, restarts the head unit and asks to press Install again. Versions up to 2026.11.28 are neither listed nor installed (no protection against a restart loop, see nbt-android-auto #59). 2026.12.08 (one folder) installs with these steps: preflight (QNX, NmeCmdLine, Cinemo configuration, writable data folder, NbtAad warning), every file written as `.tmp`, read back byte for byte, `chmod`, renamed; plugin manifest last; `vid.dpi`, `disabled` removed, `iap.off` removed (sound on), `decoder.hw` only at the first install, gateway file for "Restart NBT", `VERSION`. The procedure is known for the installer versions of 2026.11.10.2, 2026.11.24, 2026.11.24.2/26, 2026.11.28, 2026.12.08 and 2026.12.14 (SHA-256 of `nbt_aa_installer.py`); a release with another installer is installed only after the user approves it. Going back to an older version asks first. **Uninstall**: stops the service and removes exactly the two folders. **Restart NBT**: `nbt_reset` of the package (UDS `11 01`; since 2026.12.14 to the head unit's own diagnostic server, before that through the gateway, HSFZ 6801), first its own dry run `-n`; without `nbt_reset` on the head unit the app sends it through the gateway; never `/sbin/shutdown`. |
+| 4 Versions and options | What is in slot A and slot B, and back to the other slot (a slot that is incomplete or whose first start was cut short is refused). Low-power profile for ID3 or defaults. Two options of 2026.12.14: iPhone at 500 mA, audio source F6. **Fix controller**: when the iDrive controller does nothing in Android Auto / CarPlay on older NBT software (2012-2013), adds `NBT_MOST_MINOR=3` to `boot.sh` of the slots, only when `knob.log` shows exactly this fault; kept by updates made with the app; **Undo** removes it. |
 | 5 Diagnostics | Read-only ZIP: `versions.txt`, the package logs, `/fs/ram3` logs, the system log, gateway, versions of the slots, vid.dpi, sessions.log, an overview and the complete log of the app. |
 
 ## Opening SSH
 
-The stock NBT does not accept SSH logins. The documented way without opening the unit
+The stock NBT does not accept SSH logins.
+
+**Over the ENET cable (since 1.1.2, no stick).** Page 2, **Open SSH over ENET** downloads
+[NBT Tool](https://github.com/mmsa-tech/nbt-tool) by MMSA TECH (GPL-3.0-only, not part of this app) from its releases,
+checks the SHA-256 published by GitHub and starts it unchanged. In its first tab: FIND CAR, then OPEN SSH; when port 22
+answers this app connects by itself. SSH stays open until the head unit restarts. Its author reports 30+ cars; not tried
+in a car together with this app yet.
+
+**With a USB stick (permanent).** The documented way without opening the unit
 ([Bimmerfest "Enable SSH"](https://www.bimmerfest.com/threads/enable-ssh.1495527/), tested by its author on NBT ID4,
 I-level F025-17-03-510):
 
@@ -68,6 +76,7 @@ PolyForm Noncommercial 1.0.0. Noncommercial use only.
   redistribute its files: it downloads the release from GitHub onto the user's PC.
 * **Valentin Radu (valinet)** - nbt_decoder, nbt_carplay, nbt_reset (GPL-3.0-only, binary releases by his permission,
   shown by the app under "Credits").
+* **MMSA TECH** - NBT Tool, SSH over ENET (GPL-3.0-only; downloaded from its author, not included).
 * **nanaisu / Sq00ky** - NBT-AAD, the Android Auto core used by nbt-android-auto.
 * **DeathWalkeR** - this program.
 
@@ -82,3 +91,5 @@ di JayJay3071 con controlli prima di scrivere, riavvio con `nbt_reset`, diagnost
 Dalla 1.1.1, pagina 2: controllo e riparazione dei servizi BMW online fermi dopo lo sblocco con la chiavetta (sposta
 `/var/opt/sys/srm.cfg` del file di HU Tool in `srm.cfg.off`, solo collegati sulla porta 22; si annulla), come nella issue
 #195 di nbt-android-auto. Non provata in auto con questa app.
+Dalla 1.1.2: apertura dell'SSH dal cavo ENET con NBT Tool di MMSA TECH (scaricato dal suo autore, non incluso),
+riparazione del controller iDrive sulle NBT 2012-2013, versioni fino alla 2026.11.28 non piu' installabili.
