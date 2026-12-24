@@ -45,6 +45,14 @@ namespace NbtClassic.Core
 
         public KnobLink Knob { get; set; } = KnobLink.Unknown;
 
+        /// <summary>The two "music over Bluetooth" lines are in boot.sh of the selected slot.</summary>
+        public bool BtMusic { get; set; }
+
+        public MusicSource Music { get; set; } = MusicSource.Unknown;
+
+        /// <summary>F3 or F6, the source the state is about.</summary>
+        public string MusicFrom { get; set; } = "";
+
         public AaSlot SelectedSlot
         {
             get { return Selected == 'b' ? SlotB : SlotA; }
@@ -67,6 +75,18 @@ namespace NbtClassic.Core
                 _ => L.T("nessun dato da quando la testata e' accesa", "no data since the head unit started"),
             };
             return t + (KnobFix ? L.T(" - riparazione presente", " - fix in place") : "");
+        }
+
+        /// <summary>Does the car take the music source, in words.</summary>
+        public string MusicText()
+        {
+            string t = Music switch
+            {
+                MusicSource.Accepted => L.T("l'auto accetta la sorgente ", "the car takes source ") + MusicFrom,
+                MusicSource.Refused => L.T("l'auto RIFIUTA la sorgente ", "the car REFUSES source ") + MusicFrom + " (ERROR 42)",
+                _ => L.T("nessun dato da quando la testata e' accesa", "no data since the head unit started"),
+            };
+            return t + (BtMusic ? L.T(" - musica via Bluetooth impostata", " - music over Bluetooth set") : "");
         }
 
         /// <summary>State of the two slots in words, one part per slot.</summary>
@@ -220,6 +240,8 @@ namespace NbtClassic.Core
                     i.Version = i.SelectedSlot.Version;
                     i.KnobFix = HasKnobFix(ReadBootScript(nbt, i.Selected));
                     i.Knob = ReadKnob(nbt);
+                    i.BtMusic = HasBtMusic(ReadBootScript(nbt, i.Selected));
+                    (i.Music, i.MusicFrom) = ReadMusicSource(nbt);
                 }
                 byte[]? g = nbt.Cat(Rt + "/gateway");
                 i.Gateway = g != null ? CheckedGateway(Encoding.ASCII.GetString(g), false) : "";
@@ -231,6 +253,7 @@ namespace NbtClassic.Core
             {
                 Log.Write(i.SlotSummary());
                 Log.Write(L.T("Controller iDrive in Android Auto / CarPlay: ", "iDrive controller in Android Auto / CarPlay: ") + i.KnobText());
+                Log.Write(L.T("Musica di Android Auto / CarPlay: ", "Android Auto / CarPlay music: ") + i.MusicText());
             }
             if (i.NbtAadPresent)
             {

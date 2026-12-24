@@ -165,6 +165,10 @@ namespace NbtClassic.Core
             {
                 rest = rest.Select(f => KeepKnobFix(f, pkg)).ToList();
             }
+            if (AnyBtMusic(nbt))
+            {
+                rest = rest.Select(f => KeepBtMusic(f, pkg)).ToList();
+            }
 
             // 1. the mark first: until the slot is complete the loader does not start it; a new version proves itself again
             nbt.Must("mkdir -p '" + dir + "' && touch '" + dir + "/" + SlotMark + "' && rm -f '" + dir + "/" + SlotProven + "'", 30);

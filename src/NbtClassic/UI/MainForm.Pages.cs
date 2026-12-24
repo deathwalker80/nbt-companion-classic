@@ -33,6 +33,7 @@ namespace NbtClassic.UI
         private Label _lSlots = null!;
         private Label _lOptions = null!;
         private Label _lKnob = null!;
+        private Label _lMusic = null!;
         private AaProfile? _profile;
 
         // diagnostics
@@ -563,26 +564,40 @@ namespace NbtClassic.UI
             var knobNote = Note(L.T(
                 "Se la manopola non fa niente in Android Auto / CarPlay (NBT 2012-2013).",
                 "When the controller does nothing in Android Auto / CarPlay (NBT 2012-2013)."));
-            _actions.AddRange(new[] { back, applyLp, defLp, ma, audio, knobFix, knobUndo });
+
+            _lMusic = Theme.Label("", Theme.Bold, Theme.Dim);
+            var musicOn = Theme.Button(L.T("Musica via Bluetooth", "Music over Bluetooth"));
+            musicOn.Click += (s, e) => DoBtMusic(true);
+            var musicOff = Theme.Button(L.T("Annulla", "Undo"));
+            musicOff.Click += (s, e) => DoBtMusic(false);
+            var musicNote = Note(L.T(
+                "Se le indicazioni si sentono e la musica no, ne' con F3 ne' con F6: CarPlay resta sul cavo, la musica passa dal Bluetooth del telefono.",
+                "When prompts are heard and music is not, with neither F3 nor F6: CarPlay stays on the cable, the music goes over the phone's Bluetooth."));
+            _actions.AddRange(new[] { back, applyLp, defLp, ma, audio, knobFix, knobUndo, musicOn, musicOff });
 
             // side by side, so that the page also fits the smallest window
-            profNote.MaximumSize = new Size(440, 0);
+            profNote.MaximumSize = new Size(410, 0);
             optNote.MaximumSize = new Size(290, 0);
-            slotNote.MaximumSize = new Size(440, 0);
-            _lSlots.MaximumSize = new Size(440, 0);
+            slotNote.MaximumSize = new Size(410, 0);
+            _lSlots.MaximumSize = new Size(410, 0);
             knobNote.MaximumSize = new Size(290, 0);
             _lKnob.MaximumSize = new Size(290, 0);
-            var columns = new TableLayoutPanel { ColumnCount = 2, RowCount = 2, AutoSize = true, BackColor = Theme.Panel, Margin = new Padding(0) };
-            columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60));
-            columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40));
+            musicNote.MaximumSize = new Size(740, 0);
+            _lMusic.MaximumSize = new Size(740, 0);
+            var columns = new TableLayoutPanel { ColumnCount = 2, RowCount = 3, AutoSize = true, BackColor = Theme.Panel, Margin = new Padding(0) };
+            columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 56));
+            columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 44));
             columns.Controls.Add(Column(Section(L.T("Le due versioni", "The two versions")), slotNote, Row(back), _lSlots), 0, 0);
             columns.Controls.Add(Column(Section(L.T("Controller iDrive", "iDrive controller")), knobNote, Row(knobFix, knobUndo), _lKnob), 1, 0);
             columns.Controls.Add(Column(Section(L.T("Prestazioni", "Performance")), profNote, Row(applyLp, defLp), _lProfile), 0, 1);
             columns.Controls.Add(Column(Section(L.T("Opzioni", "Options")), optNote, Row(ma, audio), _lOptions), 1, 1);
+            TableLayoutPanel music = Column(Section(L.T("Musica muta", "No music")), musicNote, Row(musicOn, musicOff), _lMusic);
+            columns.Controls.Add(music, 0, 2);
+            columns.SetColumnSpan(music, 2);
 
             Control content = Grid((columns, 0), (new Panel(), 100));
             return Page(null, Theme.Text, L.T("Versioni e opzioni", "Versions and options"),
-                L.T("Scrive solo i file di impostazione del pacchetto in NbtAndroidAutoRT, gli stessi del menu iDrive; per il controller una riga in boot.sh.", "It only writes the settings files of the package in NbtAndroidAutoRT, the same ones as the iDrive menu; for the controller one line in boot.sh."),
+                L.T("Scrive solo i file di impostazione del pacchetto in NbtAndroidAutoRT, gli stessi del menu iDrive; per il controller e la musica via Bluetooth, righe in boot.sh.", "It only writes the settings files of the package in NbtAndroidAutoRT, the same ones as the iDrive menu; for the controller and music over Bluetooth, lines in boot.sh."),
                 content,
                 Act(L.T("Rileggi stato", "Read state again"), () => RunTask(L.T("Lettura dello stato", "State"), ReadAaState), true),
                 Act(L.T("Riavvia NBT", "Restart NBT"), DoRestart));
@@ -827,6 +842,36 @@ namespace NbtClassic.UI
             RunTask(on ? L.T("Riparazione del controller iDrive", "iDrive controller fix") : L.T("Annullamento della riparazione del controller", "Undo of the controller fix"), () =>
             {
                 bool written = AaInstaller.SetKnobFix(_nbt!, on);
+                ReadAaState();
+                if (written)
+                {
+                    AskRestart(gateway);
+                }
+            });
+        }
+
+        private void DoBtMusic(bool on)
+        {
+            if (!RequireInstalled() || !TryGateway(out string gateway))
+            {
+                return;
+            }
+            if (!Confirm(on
+                ? L.T("Alcune auto rifiutano la sorgente della musica, sia F3 sia F6 (ERROR 42 nel log): si sentono indicazioni e Siri, la musica no. Aggiungo due righe in boot.sh dei due slot (NBT_BT_AUDIO=0, NBT_PLAY_AUX=0), SOLO se il log della testata mostra F6 rifiutata: "
+                        + "CarPlay resta sul cavo e la musica passa dal Bluetooth del telefono. Gli aggiornamenti fatti con questa app le conservano.\n\n"
+                        + "In iDrive il telefono deve avere Telefono e Audio spuntati nel Bluetooth, e come sorgente in Multimedia va scelto il Bluetooth. Se dopo il collegamento la musica non si sente, scegli un'altra sorgente e poi di nuovo il Bluetooth.\n\n"
+                        + "E' un ripiego, riferito da un solo proprietario con CarPlay (F31 2013, nbt-android-auto #203); con questa app non ancora provato in auto. Vale dopo un riavvio.\n\nProcedo?",
+                    "Some cars refuse the music source, both F3 and F6 (ERROR 42 in the log): prompts and Siri are heard, music is not. I add two lines to boot.sh of the two slots (NBT_BT_AUDIO=0, NBT_PLAY_AUX=0), ONLY if the head unit's log shows F6 refused: "
+                        + "CarPlay stays on the cable and the music goes over the phone's Bluetooth. Updates made with this app keep them.\n\n"
+                        + "In iDrive the phone needs Telephone and Audio ticked for Bluetooth, and Bluetooth chosen as the source in Multimedia. If there is no music after connecting, choose another source and then Bluetooth again.\n\n"
+                        + "It is a workaround, reported by one owner with CarPlay (F31 2013, nbt-android-auto #203); not tried in a car with this app yet. It applies after a restart.\n\nGo ahead?")
+                : L.T("Tolgo le due righe della musica via Bluetooth da boot.sh dei due slot? Vale dopo un riavvio.", "Remove the two music-over-Bluetooth lines from boot.sh of the two slots? It applies after a restart.")))
+            {
+                return;
+            }
+            RunTask(on ? L.T("Musica via Bluetooth", "Music over Bluetooth") : L.T("Annullamento della musica via Bluetooth", "Undo of music over Bluetooth"), () =>
+            {
+                bool written = AaInstaller.SetBtMusic(_nbt!, on);
                 ReadAaState();
                 if (written)
                 {
@@ -1100,6 +1145,12 @@ namespace NbtClassic.UI
                     ? L.T("Ora: iPhone ", "Now: iPhone ") + (_installed.Iphone500 ? "500 mA" : L.T("1 A (predefinito)", "1 A (default)"))
                         + ", audio " + (_installed.AudioF6 ? "F6" : L.T("F3 (predefinito)", "F3 (default)"))
                     : L.T("Non letto (installa e collega la testata)", "Not read (install and connect the head unit)");
+            }
+            if (_lMusic != null && !_lMusic.IsDisposed)
+            {
+                bool slots = _installed != null && _installed.Installed && _installed.Slots;
+                _lMusic.Text = slots ? L.T("Ora: ", "Now: ") + _installed!.MusicText() : L.T("Non letto (serve la 2026.12.14 o successiva)", "Not read (2026.12.14 or later is needed)");
+                _lMusic.ForeColor = slots && _installed!.Music == MusicSource.Refused && !_installed.BtMusic ? Theme.Warn : Theme.Dim;
             }
             if (_lKnob != null && !_lKnob.IsDisposed)
             {
