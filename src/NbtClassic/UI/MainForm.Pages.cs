@@ -709,6 +709,8 @@ namespace NbtClassic.UI
                         "). On these head units several owners report a dead controller (fixed in valinet's versions since 2026.12.25.161; with the others: page 4, \"Fix controller\") and silent music (page 4: \"Audio F6 / F3\" and, if it stays silent, \"Music over Bluetooth\").\n\n")
                 : "";
             if (!Confirm(old + L.T("Installo ", "Install ") + rel.Tag + (rel.Prerelease ? " (pre-release)" : "") + L.T(" sulla testata?\n\nOra: ", " on the head unit?\n\nNow: ") + now
+                + L.T("\n\nREMOTE_HMI deve essere codificato. Se lo e' gia', non toccare TERMINAL_UI con BimmerCode: su piu' auto ha rovinato la codifica, e il pacchetto ha funzionato anche senza.",
+                    "\n\nREMOTE_HMI has to be coded. If it already is, leave TERMINAL_UI alone in BimmerCode: on several cars it damaged the coding, and the package has worked without it.")
                 + L.T("\n\nSoftware di terzi (" + rel.Repo + "). Scrive solo nelle cartelle del pacchetto; si toglie con \"Rimuovi\".",
                     "\n\nThird-party software (" + rel.Repo + "). It writes only in the package folders; \"Uninstall\" removes it.")))
             {

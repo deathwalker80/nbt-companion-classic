@@ -41,6 +41,16 @@ namespace NbtClassic.Core
             }
         }
 
+        /// <summary>
+        /// Clears the preparation folder, the request first: were the head unit to lose power half way with a request still
+        /// there, it would put an incomplete package in place (its service only looks for the plugin).
+        /// </summary>
+        private static void DropStaged(Nbt nbt)
+        {
+            nbt.Must("rm -f '" + RequestFile + "'", 30, null, true);
+            nbt.Must("rm -rf '" + UpdateDir + "'", 120, null, true);
+        }
+
         private static void InstallStaged(Nbt nbt, AaPackage pkg)
         {
             nbt.Must("chmod 700 '" + Rt + "'", 30);
@@ -55,27 +65,44 @@ namespace NbtClassic.Core
                 files = files.Select(f => KeepBtMusic(f, pkg)).ToList();
             }
 
-            // 1. the complete package, aside: nothing of what runs now is touched
-            nbt.Run("rm -r '" + UpdateDir + "'", 120, null, true);
-            foreach (string dir in files.Select(f => f.StagedPath).Append(UpdateDir + "/slot/version")
-                .Select(p => p.Substring(0, p.LastIndexOf('/'))).Distinct().OrderBy(d => d, StringComparer.Ordinal))
+            DropStaged(nbt);
+            try
             {
-                nbt.Must("mkdir -p '" + Nbt.CheckedPath(dir) + "'", 30);
+                // 1. the complete package, aside: nothing of what runs now is touched
+                foreach (string dir in files.Select(f => f.StagedPath).Append(UpdateDir + "/slot/version")
+                    .Select(p => p.Substring(0, p.LastIndexOf('/'))).Distinct().OrderBy(d => d, StringComparer.Ordinal))
+                {
+                    nbt.Must("mkdir -p '" + Nbt.CheckedPath(dir) + "'", 30);
+                }
+                int n = 0;
+                foreach (PayloadFile f in files)
+                {
+                    n++;
+                    Log.Write("  write " + f.Name.PadRight(46) + " " + f.Data.Length.ToString().PadLeft(8) + " bytes  (" + n + "/" + files.Count + ")");
+                    nbt.Put(f.Data, f.StagedPath, f.Mode);
+                }
+                nbt.Put(Encoding.ASCII.GetBytes(pkg.Version + "\n"), UpdateDir + "/slot/version", "644");
+
+                // 2. the loader that applies it; it also starts the version in use now, should the request never come
+                InstallPluginFolder(nbt, files.Where(f => f.Target.StartsWith(Plugin + "/", StringComparison.Ordinal)).ToList());
+
+                // 3. the request last
+                nbt.Put(Encoding.ASCII.GetBytes(request + "\n"), RequestFile, "644");
             }
-            int n = 0;
-            foreach (PayloadFile f in files)
+            catch (Exception)
             {
-                n++;
-                Log.Write("  write " + f.Name.PadRight(46) + " " + f.Data.Length.ToString().PadLeft(8) + " bytes  (" + n + "/" + files.Count + ")");
-                nbt.Put(f.Data, f.StagedPath, f.Mode);
+                // the connection may be gone: then the files stay, but without a request the head unit ignores them
+                try
+                {
+                    DropStaged(nbt);
+                    Log.Write(L.T("Preparazione annullata: al prossimo avvio la testata usa la versione di prima.", "Preparation undone: at the next start the head unit uses the version it had."));
+                }
+                catch (Exception ex)
+                {
+                    Log.Write(L.T("Cartella di preparazione non tolta: ", "Preparation folder not removed: ") + ex.Message.Split('\n')[0]);
+                }
+                throw;
             }
-            nbt.Put(Encoding.ASCII.GetBytes(pkg.Version + "\n"), UpdateDir + "/slot/version", "644");
-
-            // 2. the loader that applies it; it also starts the version in use now, should the request never come
-            InstallPluginFolder(nbt, files.Where(f => f.Target.StartsWith(Plugin + "/", StringComparison.Ordinal)).ToList());
-
-            // 3. the request last
-            nbt.Put(Encoding.ASCII.GetBytes(request + "\n"), RequestFile, "644");
             nbt.Run("ls -l '" + Rt + "' '" + UpdateDir + "' '" + UpdateDir + "/slot' '" + Plugin + "'", 30);
             if (ReadRequest(nbt) != request || !LoaderReadsRequests(nbt))
             {
@@ -123,7 +150,7 @@ namespace NbtClassic.Core
             {
                 return false;
             }
-            nbt.Run("rm -r '" + UpdateDir + "'", 120, null, true);
+            DropStaged(nbt);
             nbt.Must("mkdir -p '" + UpdateDir + "'", 30);
             nbt.Put(Encoding.ASCII.GetBytes("uninstall\n"), RequestFile, "644");
             Log.Write(L.T("Installato con l'opzione SRM dell'installer di valinet: la rimozione avviene al prossimo riavvio della testata.",

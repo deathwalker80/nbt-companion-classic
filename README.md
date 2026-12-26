@@ -4,7 +4,7 @@ One Windows program (a single `.exe`, nothing to install) for the **original BMW
 removes **Android Auto and CarPlay** from [valinet/nbt-aacp](https://github.com/valinet/nbt-aacp) (cable or wireless, the project
 that moves on) or [JayJay3071/nbt-android-auto](https://github.com/JayJay3071/nbt-android-auto) (cable, 2026.12.14). For **NBT EVO** use [NBT Companion](https://github.com/deathwalker80/nbt-companion).
 
-**Status: 1.1.5, not tested in a car yet.** The install, update, removal, restart and diagnostic steps, the
+**Status: 1.1.6, not tested in a car yet.** The install, update, removal, restart and diagnostic steps, the
 sysetshell step and the BMW online services fix were run against a simulated head unit (OpenSSH on ports 22 and 31, fake QNX tools, a fake
 sysetshell with prompts), with the real release zips of JayJay3071 (2026.11.10.2 to 2026.12.14) and valinet (2026.12.24.150 to
 2026.12.26.169), and with the loaders of both projects compiled for the PC.

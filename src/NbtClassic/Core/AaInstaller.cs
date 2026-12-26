@@ -213,6 +213,9 @@ namespace NbtClassic.Core
         /// <summary>gate-on present: the phone is taken only when the Android Auto / CarPlay page is opened (not connected automatically).</summary>
         public bool GateOn { get; set; }
 
+        /// <summary>The package knows gate-on. valinet's does not any more: there phones are ticked one by one in iDrive.</summary>
+        public bool GateKnown { get; set; } = true;
+
         /// <summary>
         /// nbt_decoder is installed and decoder.off is not set: the decoder path (and these flags) are in use. CarPlay
         /// runs through the same decoder and window, so these settings apply to both Android Auto and CarPlay; with
@@ -223,7 +226,7 @@ namespace NbtClassic.Core
         /// <summary>The low-power combination: 30 fps, 800x480, the car's hardware decoder, no background video, no auto-connect.</summary>
         public bool LowPower
         {
-            get { return Fps30 && Res800 && !SoftwareDecoder && !BgVideo && GateOn; }
+            get { return Fps30 && Res800 && !SoftwareDecoder && !BgVideo && (GateOn || !GateKnown); }
         }
 
         public string Summary()
@@ -236,7 +239,7 @@ namespace NbtClassic.Core
             return (Fps30 ? "30 fps" : "60 fps") + ", " + (Res800 ? "800x480" : "1280x720")
                 + ", " + (SoftwareDecoder ? L.T("decoder software", "software decoder") : L.T("decoder hardware", "hardware decoder"))
                 + (BgVideo ? L.T(", video in sottofondo", ", background video") : "")
-                + (GateOn ? L.T(", solo ad apertura pagina", ", open-on-page") : "")
+                + (GateOn && GateKnown ? L.T(", solo ad apertura pagina", ", open-on-page") : "")
                 + (LowPower ? L.T("  (basso consumo)", "  (low power)") : "");
         }
     }
@@ -566,6 +569,8 @@ namespace NbtClassic.Core
                 DecoderActive = nbt.Test("test ! -e '" + Rt + "/decoder.off'")
                     && (nbt.Test("test -f '" + SlotDir(ReadSlotState(nbt).selected) + "/nbt_decoder'") || nbt.Test("test -f '" + Rt + "/nbt_decoder'")),
             };
+            string boot = ReadBootScript(nbt, ReadSlotState(nbt).selected);
+            p.GateKnown = boot.Length == 0 || boot.Contains("$P" + MGate);
             Log.Write("Video Android Auto / CarPlay: " + p.Summary());
             return p;
         }
@@ -584,7 +589,10 @@ namespace NbtClassic.Core
             SetMarker(nbt, MRes800, true, L.T("immagine 800x480 (meno carico)", "picture 800x480 (less load)"));
             SetMarker(nbt, MSoftware, false, L.T("decoder hardware dell'auto (il software pesa di piu' su ID3)", "car hardware decoder (software is heavier on ID3)"));
             SetMarker(nbt, MBgVideo, false, L.T("niente video mentre la pagina non e' a schermo", "no video while the page is off screen"));
-            SetMarker(nbt, MGate, true, L.T("telefono preso solo ad apertura pagina (niente sessione in sottofondo)", "phone taken only when the page is opened (no background session)"));
+            if (ReadProfile(nbt).GateKnown)
+            {
+                SetMarker(nbt, MGate, true, L.T("telefono preso solo ad apertura pagina (niente sessione in sottofondo)", "phone taken only when the page is opened (no background session)"));
+            }
             AaProfile after = ReadProfile(nbt);
             if (!after.LowPower)
             {
