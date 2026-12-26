@@ -80,7 +80,7 @@ namespace NbtClassic.UI
                 }
                 catch (StepException ex)
                 {
-                    Log.Write(L.T("Elenco delle release di ", "Release list of ") + AaPackage.Repo + L.T(" non disponibile: ", " not available: ") + ex.Message.Split('\n')[0]);
+                    Log.Write(L.T("Elenco delle versioni non disponibile: ", "Version list not available: ") + ex.Message.Split('\n')[0]);
                 }
                 CheckSelfUpdate(false);
             }, false, false);
@@ -151,6 +151,7 @@ namespace NbtClassic.UI
                 _settings.Save();
                 var logLines = new List<(string text, Color color)>(_log.Lines);
                 BuildUi();
+                FillReleaseList();
                 _log.SetLines(logLines);
             };
             header.Controls.Add(lang);
@@ -444,7 +445,7 @@ namespace NbtClassic.UI
             }
             _stAa.Text = "Android Auto: " + (_installed != null ? _installed.Summary() : L.T("non letto", "not read"));
             _stAa.ForeColor = _installed != null && _installed.Installed ? Theme.Good : Theme.Dim;
-            GhRelease? latest = _releases.FirstOrDefault();
+            GhRelease? latest = Suggested();
             _stLatest.Text = "Online: " + (latest == null ? L.T("non controllato", "not checked") : latest.Tag + (latest.Prerelease ? " (pre-release)" : ""));
             _stLatest.ForeColor = latest == null ? Theme.Dim : Theme.Text;
             UpdatePageState();
@@ -610,19 +611,41 @@ namespace NbtClassic.UI
             BeginInvoke(new Action(Close));
         }
 
+        /// <summary>The newest normal release; a pre-release only when there is no other.</summary>
+        private GhRelease? Suggested()
+        {
+            return _releases.FirstOrDefault(r => !r.Prerelease) ?? _releases.FirstOrDefault();
+        }
+
         private void LoadReleases()
         {
-            List<GhRelease> all = GitHub.Releases(AaPackage.Repo);
-            List<GhRelease> packages = all.Where(r => AaPackage.ZipAsset(r) != null).ToList();
-            _releases = packages.Where(r => !AaPackage.TooOld(r.Tag)).ToList();
-            GhRelease? latest = _releases.FirstOrDefault();
-            Log.Write(AaPackage.Repo + ": " + _releases.Count + L.T(" pubblicazioni con il pacchetto. Ultima: ", " publications with the package. Latest: ")
-                + (latest != null ? latest.Tag + (latest.Prerelease ? " (pre-release)" : "") + ", " + latest.Published.ToString("yyyy-MM-dd HH:mm") + " UTC" : "-"));
-            if (packages.Count > _releases.Count)
+            var found = new List<GhRelease>();
+            string error = "";
+            foreach (string repo in AaPackage.Repos)
             {
-                Log.Write((packages.Count - _releases.Count) + L.T(" versioni precedenti alla ", " versions before ") + AaPackage.OldestVersion
-                    + L.T(" non mostrate: senza protezioni contro i riavvii continui, l'app non le installa.", " not shown: without protection against a restart loop, the app does not install them."));
+                List<GhRelease> packages;
+                try
+                {
+                    packages = GitHub.Releases(repo).Where(r => AaPackage.ZipAsset(r) != null).ToList();
+                }
+                catch (StepException ex)
+                {
+                    error = ex.Message.Split('\n')[0];
+                    Log.Write(repo + ": " + error);
+                    continue;
+                }
+                List<GhRelease> offered = packages.Where(AaPackage.Offered).ToList();
+                GhRelease? latest = offered.FirstOrDefault();
+                Log.Write(repo + ": " + offered.Count + L.T(" versioni installabili. Ultima: ", " versions this app installs. Latest: ")
+                    + (latest != null ? latest.Tag + (latest.Prerelease ? " (pre-release)" : "") + ", " + latest.Published.ToString("yyyy-MM-dd HH:mm") + " UTC" : "-")
+                    + (packages.Count > offered.Count ? L.T("; piu' vecchie, non mostrate: ", "; older, not shown: ") + (packages.Count - offered.Count) : ""));
+                found.AddRange(offered);
             }
+            if (found.Count == 0 && error.Length > 0)
+            {
+                throw new StepException(error);
+            }
+            _releases = found.OrderByDescending(r => r.Published).ToList();
             BeginInvoke(new Action(FillReleaseList));
         }
     }

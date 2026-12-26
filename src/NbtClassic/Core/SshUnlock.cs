@@ -406,5 +406,44 @@ namespace NbtClassic.Core
             Log.Write(L.T("Chiavetta pronta: ", "Stick ready: ") + target + " (" + data.Length + " byte, sha256 " + Hash.Sha256(data) + L.T(", riletto identico)", ", read back identical)"));
             return target;
         }
+
+        /// <summary>The file the package's loader looks for at the root of a stick (/fs/usb0, /fs/usb1): it then loads nothing.</summary>
+        public const string EmergencyFile = "disable_aacp.txt";
+
+        /// <summary>
+        /// Emergency stick: while it is in the car the package does not start, without a PC or SSH. Only this file is added;
+        /// what is on the stick stays.
+        /// </summary>
+        public static string PrepareEmergencyStick(StickDrive drive)
+        {
+            var d = new DriveInfo(drive.Root);
+            if (!d.IsReady || d.DriveType != DriveType.Removable)
+            {
+                throw new StepException(L.T("La chiavetta non e' pronta o non e' un'unita' rimovibile: ", "The stick is not ready or not a removable drive: ") + drive.Root);
+            }
+            if (!string.Equals(d.DriveFormat, "FAT32", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new StepException(L.T("La chiavetta e' formattata ", "The stick is formatted ") + d.DriveFormat
+                    + L.T(": serve FAT32. Formattala tu in FAT32 (l'app non formatta).", ": FAT32 is needed. Format it as FAT32 yourself (the app does not format)."));
+            }
+            return WriteEmergencyFile(d.RootDirectory.FullName);
+        }
+
+        public static string WriteEmergencyFile(string root)
+        {
+            string target = Path.Combine(root, EmergencyFile);
+            byte[] data = System.Text.Encoding.ASCII.GetBytes("Android Auto / CarPlay stays off while this stick is in the car.\r\n");
+            using (var fs = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+            {
+                fs.Write(data, 0, data.Length);
+                fs.Flush(true);
+            }
+            if (!File.ReadAllBytes(target).SequenceEqual(data))
+            {
+                throw new StepException(L.T("Il file sulla chiavetta riletto e' diverso: ", "The file on the stick reads back differently: ") + target);
+            }
+            Log.Write(L.T("Chiavetta d'emergenza pronta: ", "Emergency stick ready: ") + target);
+            return target;
+        }
     }
 }

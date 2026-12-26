@@ -34,6 +34,20 @@ namespace NbtClassic.Core
         }
     }
 
+    /// <summary>What the loader of the package did at this start of the head unit (aa_loader.c, /fs/ram3/nbt-aa-slot-info).</summary>
+    public enum PluginLoad
+    {
+        /// <summary>No file: iDrive has not loaded the plugin since the start.</summary>
+        NotLoaded,
+        Running,
+
+        /// <summary>Switched off by the stick with disable_aacp.txt or by the file "disabled".</summary>
+        SwitchedOff,
+
+        /// <summary>Both slots empty or rejected.</summary>
+        NoGoodSlot,
+    }
+
     /// <summary>
     /// The two-slot layout of the package (2026.12.14 and later): the same steps, in the same order, as install(),
     /// write_files(), install_plugin_folder() and ssh_reset() of nbt_aa_installer.py 2026.12.14.
@@ -77,6 +91,19 @@ namespace NbtClassic.Core
             return s;
         }
 
+        private static PluginLoad ReadPluginLoad(Nbt nbt)
+        {
+            byte[]? info = nbt.Cat(SlotInfo);
+            if (info == null)
+            {
+                return PluginLoad.NotLoaded;
+            }
+            Match m = Regex.Match(Encoding.ASCII.GetString(info), @"^running=(\S+)", RegexOptions.Multiline);
+            return !m.Success ? PluginLoad.NotLoaded
+                : m.Groups[1].Value == "disabled" ? PluginLoad.SwitchedOff
+                : m.Groups[1].Value == "none" ? PluginLoad.NoGoodSlot : PluginLoad.Running;
+        }
+
         /// <summary>slot_state(): the slot started at this boot (null: none) and the one the slot file names ('a' when missing).</summary>
         private static (char? running, char selected) ReadSlotState(Nbt nbt)
         {
@@ -97,9 +124,13 @@ namespace NbtClassic.Core
 
         // ------------------------------------------------------------------ what may go on top of what
 
-        /// <summary>0 nothing, 1 up to 2026.11.28, 2 = 2026.12.08 (one folder), 3 two slots.</summary>
+        /// <summary>0 nothing, 1 up to 2026.11.28, 2 = 2026.12.08 (one folder), 3 two slots, 4 two slots with the boot service (valinet 2026.12.24 and later).</summary>
         private static int Generation(InstalledAa i)
         {
+            if (i.BootService)
+            {
+                return 4;
+            }
             if (i.Slots)
             {
                 return 3;
@@ -115,7 +146,7 @@ namespace NbtClassic.Core
         {
             if (p.Slots)
             {
-                return 3;
+                return p.Staged ? 4 : 3;
             }
             return p.Has("iap.sh") || AaPackage.CompareVersions(p.Version, FirstNewGeneration) < 0 ? 1 : 2;
         }
@@ -128,7 +159,7 @@ namespace NbtClassic.Core
         {
             int have = Generation(installed);
             int want = Generation(pkg);
-            return have != 0 && have != want && !(have == 2 && want == 3);
+            return have != 0 && have != want && !(have >= 2 && want > have && want >= 3);
         }
 
         private static void RequireCompatible(Nbt nbt, AaPackage pkg)
@@ -328,6 +359,7 @@ namespace NbtClassic.Core
         /// </summary>
         public static void SwitchSlot(Nbt nbt)
         {
+            RequireNoPending(nbt);
             InstalledAa i = ReadInstalled(nbt);
             AaSlot? to = i.OtherSlot;
             if (!i.Slots || to == null || !to.Present)
@@ -401,18 +433,21 @@ namespace NbtClassic.Core
             byte[]? data = nbt.Cat(dir + "/" + program);
             if (data == null || data.AsSpan().IndexOf(Encoding.ASCII.GetBytes(option)) < 0)
             {
-                throw new StepException(L.T("Il pacchetto installato non ha questa opzione: serve la 2026.12.14 o successiva di JayJay3071. Niente e' stato scritto.",
-                    "The installed package does not have this option: JayJay3071's 2026.12.14 or later is needed. Nothing was written."));
+                throw new StepException(L.T("Il pacchetto installato non ha questa opzione: serve la 2026.12.14 o successiva. Niente e' stato scritto.",
+                    "The installed package does not have this option: 2026.12.14 or later is needed. Nothing was written."));
             }
         }
 
         // ------------------------------------------------------------------ restart
 
-        /// <summary>nbt_reset to run, as ssh_reset(): of the running slot, of the selected slot, of the old single folder. "" if none.</summary>
+        /// <summary>
+        /// nbt_reset to run, as ssh_reset(): of the running slot, of the selected slot, of the package waiting for the restart
+        /// (first install of valinet's package), of the old single folder. "" if none.
+        /// </summary>
         private static string FindResetTool(Nbt nbt, out bool ownServer)
         {
             ownServer = true;
-            foreach (string dir in new[] { SlotLink, SlotDir(ReadSlotState(nbt).selected) })
+            foreach (string dir in new[] { SlotLink, SlotDir(ReadSlotState(nbt).selected), UpdateDir + "/slot" })
             {
                 if (nbt.Test("test -x '" + dir + "/nbt_reset'"))
                 {

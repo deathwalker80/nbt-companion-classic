@@ -187,6 +187,7 @@ namespace NbtClassic.UI
             // so the header has no unpainted part on the right.
             int[]? design = null;
             bool fitting = false;
+            int fittedFirst = -1;
             void Fit()
             {
                 if (fitting || lv.Columns.Count == 0)
@@ -206,7 +207,9 @@ namespace NbtClassic.UI
             // a column dragged wider or narrower by hand keeps its width; the last one takes up the rest again
             lv.ColumnWidthChanged += (s, e) =>
             {
-                if (fitting || design == null || design.Length != lv.Columns.Count)
+                // the event of a width set by FitColumns can come after it has ended: it is not the user's hand
+                if (fitting || design == null || design.Length != lv.Columns.Count
+                    || (e.ColumnIndex == 0 && lv.Columns[0].Width == fittedFirst))
                 {
                     return;
                 }
@@ -242,6 +245,7 @@ namespace NbtClassic.UI
                     fill += first - newFirst;
                     first = newFirst;
                 }
+                fittedFirst = first;
                 if (lv.Columns.Count > 1 && lv.Columns[0].Width != first)
                 {
                     lv.Columns[0].Width = first;

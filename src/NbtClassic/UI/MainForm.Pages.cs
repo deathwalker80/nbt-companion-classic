@@ -20,6 +20,7 @@ namespace NbtClassic.UI
         private Label _lPorts = null!;
         private Label _lOnline = null!;
         private ComboBox _cbDrive = null!;
+        private ComboBox _cbEmergency = null!;
         private TextBox _tBin = null!;
         private TextBox _tNumber = null!;
 
@@ -248,7 +249,7 @@ namespace NbtClassic.UI
             steps.BackColor = Theme.Back;
             steps.Text = L.T(
                 "VIA VELOCE, DAL CAVO ENET (senza chiavetta): \"Apri SSH dal cavo\" scarica NBT Tool di MMSA TECH dalla sua pagina GitHub, controlla lo SHA-256 e lo avvia. In auto: quadro acceso, cavo ENET, E-Sys e ISTA chiusi. " +
-                "In NBT Tool, prima scheda: FIND CAR, poi OPEN SSH. Appena la porta 22 risponde questa app si collega da sola. L'SSH resta aperto fino al riavvio della testata: dopo un riavvio, se serve ancora, si ripete. " +
+                "In NBT Tool, prima scheda: FIND CAR, poi OPEN SSH. Appena la porta 22 risponde questa app si collega da sola. L'SSH resta aperto fino al riavvio della testata: non premere REBOOT NBT in NBT Tool prima di aver finito qui; dopo un riavvio, se serve ancora, si ripete. " +
                 "Android Auto / CarPlay una volta installato non ha bisogno dell'SSH. Secondo il suo autore e' provato su oltre 30 auto; con questa app non ancora.\n\n" +
                 "VIA CON LA CHIAVETTA (SSH permanente). L'NBT di fabbrica non accetta l'SSH. Via documentata senza smontare la testata (guida \"Enable SSH\" di Bimmerfest, provata dal suo autore su NBT ID4 fino ai livelli 2018):\n" +
                 "1. Un file UPDxxxxx.bin generato da HU Tool (Patching -> NBT-SSH -> Generate). HU Tool e' un programma chiuso di terzi: l'app NON lo contiene e NON genera il file.\n" +
@@ -262,7 +263,7 @@ namespace NbtClassic.UI
                 "\"Ripara servizi online\" lo sposta in " + SshUnlock.SrmCfgOff + " (solo collegati sulla porta 22, perche' la porta 31 sparisce); vale dal prossimo avvio della testata. \"Annulla riparazione\" lo rimette. " +
                 "Fonte: JayJay3071/nbt-android-auto issue #195 (provato da due utenti su F11 NBT_O16255A); stessa riparazione di NBT CarPlay 1.1.0. Non provata in auto con questa app.",
                 "QUICK WAY, OVER THE ENET CABLE (no stick): \"Open SSH over ENET\" downloads NBT Tool by MMSA TECH from its GitHub page, checks the SHA-256 and starts it. In the car: ignition on, ENET cable in, E-Sys and ISTA closed. " +
-                "In NBT Tool, first tab: FIND CAR, then OPEN SSH. As soon as port 22 answers this app connects by itself. SSH stays open until the head unit restarts: after a restart, if still needed, do it again. " +
+                "In NBT Tool, first tab: FIND CAR, then OPEN SSH. As soon as port 22 answers this app connects by itself. SSH stays open until the head unit restarts: do not press REBOOT NBT in NBT Tool before you are done here; after a restart, if still needed, do it again. " +
                 "Once installed, Android Auto / CarPlay does not need SSH. According to its author it is tested on 30+ cars; with this app not yet.\n\n" +
                 "WAY WITH THE USB STICK (permanent SSH). The stock NBT does not accept SSH. Documented way without opening the head unit (Bimmerfest \"Enable SSH\" guide, tested by its author on NBT ID4 up to 2018 levels):\n" +
                 "1. A file UPDxxxxx.bin made by HU Tool (Patching -> NBT-SSH -> Generate). HU Tool is a closed third-party program: the app does NOT contain it and does NOT make the file.\n" +
@@ -407,17 +408,42 @@ namespace NbtClassic.UI
             });
         }
 
+        /// <summary>The sticks in the two lists (SSH page and emergency stick).</summary>
         private void FillDrives()
         {
-            _cbDrive.Items.Clear();
-            foreach (SshUnlock.StickDrive d in SshUnlock.RemovableDrives())
+            List<SshUnlock.StickDrive> drives = SshUnlock.RemovableDrives();
+            foreach (ComboBox? list in new[] { _cbDrive, _cbEmergency })
             {
-                _cbDrive.Items.Add(d);
+                if (list == null || list.IsDisposed)
+                {
+                    continue;
+                }
+                list.Items.Clear();
+                list.Items.AddRange(drives.ToArray<object>());
+                if (list.Items.Count > 0)
+                {
+                    list.SelectedIndex = 0;
+                }
             }
-            if (_cbDrive.Items.Count > 0)
+        }
+
+        private void DoEmergencyStick()
+        {
+            if (!(_cbEmergency.SelectedItem is SshUnlock.StickDrive drive))
             {
-                _cbDrive.SelectedIndex = 0;
+                Warn(L.T("Nessuna chiavetta: inseriscila e premi \"Aggiorna\".", "No stick: plug it in and press \"Refresh\"."));
+                return;
             }
+            if (!Confirm(L.T("Scrivo ", "Write ") + SshUnlock.EmergencyFile + L.T(" sulla chiavetta ", " to the stick ") + drive
+                + L.T("?\n\nQuello che c'e' gia' sulla chiavetta resta.", "?\n\nWhat is already on the stick stays.")))
+            {
+                return;
+            }
+            RunTask(L.T("Chiavetta d'emergenza", "Emergency stick"), () =>
+            {
+                string file = SshUnlock.PrepareEmergencyStick(drive);
+                Ui(() => _lDiag.Text = L.T("Chiavetta d'emergenza pronta: ", "Emergency stick ready: ") + file);
+            }, false);
         }
 
         private void DoCheckPorts()
@@ -480,17 +506,17 @@ namespace NbtClassic.UI
         private Panel PageAa()
         {
             _relList = Theme.List();
-            _relList.Columns.Add(L.T("Versione", "Version"), 150);
+            _relList.Columns.Add(L.T("Versione", "Version"), 240);
             _relList.Columns.Add(L.T("Data", "Date"), 130);
             _relList.Columns.Add(L.T("Tipo", "Type"), 110);
-            _relList.Columns.Add(L.T("Installer", "Installer"), 200);
+            _relList.Columns.Add(L.T("Progetto", "Project"), 220);
             _relList.SelectedIndexChanged += (s, e) =>
             {
                 GhRelease? r = SelectedRelease();
                 _relNotes.Text = r == null ? "" : r.Name + "\r\n\r\n" + r.Body.Replace("\r\n", "\n").Replace("\n", "\r\n");
             };
             _relNotes = Output();
-            _cPre = Theme.Check(L.T("Mostra le pre-release (al 30/11/2026 tutte le pubblicazioni sono pre-release)", "Show pre-releases (on 30/11/2026 every publication is a pre-release)"), _settings.ShowPrereleases);
+            _cPre = Theme.Check(L.T("Mostra le pre-release (le versioni di JayJay3071 lo sono tutte)", "Show pre-releases (every version of JayJay3071 is one)"), _settings.ShowPrereleases);
             _cPre.CheckedChanged += (s, e) =>
             {
                 _settings.ShowPrereleases = _cPre.Checked;
@@ -512,13 +538,16 @@ namespace NbtClassic.UI
             }, false);
             _actions.Add(search);
             _lInstalled = Theme.Label("", Theme.Bold, Theme.Dim);
+            _lInstalled.MaximumSize = new Size(880, 0);
             var gw = Row(FormLabel(L.T("Gateway (per \"Riavvia NBT\")", "Gateway (for \"Restart NBT\")")), _tGateway, search,
                 Theme.Label(L.T("vuoto = lo cerca l'app; dalla 2026.12.14 non serve", "empty = the app searches it; not needed since 2026.12.14"), Theme.Small, Theme.Dim));
 
             Control content = Grid((_lInstalled, 0), (_cPre, 0), (_relList, 45), (_relNotes, 55), (gw, 0));
-            return Page(L.T("Terze parti, pre-release", "Third party, pre-release"), Theme.Warn, "Android Auto / CarPlay (JayJay3071)",
-                L.T("Pacchetto di JayJay3071/nbt-android-auto (Android Auto e CarPlay via USB per l'NBT originale; parti di valinet e di NBT-AAD). L'app scarica lo zip della release su questo PC, controlla SHA-256 di GitHub, SHA256SUMS e ogni file del manifest, poi lo installa con la stessa procedura del suo installer: solo in NbtAndroidAutoRT e Plugins/NbtAndroidAuto, ogni file scritto, riletto e solo dopo rinominato. Secondo l'autore e' provato su una sola auto (BMW F07 2014). Dopo l'installazione serve un riavvio della testata. ATTENZIONE: su alcune auto aprire le telecamere laterali o dall'alto con Android Auto / CarPlay in funzione riavvia la testata (difetto del pacchetto, non ancora corretto in una release).",
-                    "Package of JayJay3071/nbt-android-auto (Android Auto and CarPlay over USB for the original NBT; parts by valinet and NBT-AAD). The app downloads the release zip onto this PC, checks GitHub's SHA-256, SHA256SUMS and every file of the manifest, then installs it with the same procedure as its installer: only in NbtAndroidAutoRT and Plugins/NbtAndroidAuto, every file written, read back and only then renamed. According to the author it is tested on one car only (BMW F07 2014). A restart of the head unit is needed after installing. WARNING: on some cars opening the side or top view cameras while Android Auto / CarPlay runs restarts the head unit (fault of the package, not fixed in a release yet)."),
+            return Page(L.T("Terze parti", "Third party"), Theme.Warn, "Android Auto / CarPlay",
+                L.T("Due progetti per l'NBT originale. valinet/nbt-aacp: quello che va avanti, col cavo o senza (chiavetta Wi-Fi o Wi-Fi dell'auto), consigliata l'ultima \"release\". JayJay3071/nbt-android-auto: solo cavo, fermo alla 2026.12.14; su alcune auto le telecamere laterali o dall'alto riavviano la testata. "
+                        + "valinet si installa sopra JayJay3071 senza rimuovere niente. L'app scarica lo zip da GitHub, controlla ogni file (SHA-256) e lo installa con la stessa procedura dell'installer ufficiale. Serve un riavvio della testata. La voce di menu richiede la codifica REMOTE_HMI = aktiv in HU_NBT.",
+                    "Two projects for the original NBT. valinet/nbt-aacp: the one that moves on, with or without the cable (Wi-Fi stick or the car's own Wi-Fi), the latest \"release\" is recommended. JayJay3071/nbt-android-auto: cable only, still at 2026.12.14; on some cars the side or top view cameras restart the head unit. "
+                        + "valinet goes on top of JayJay3071 without removing anything. The app downloads the zip from GitHub, checks every file (SHA-256) and installs it with the same procedure as the official installer. A restart of the head unit is needed. The menu entry needs the coding REMOTE_HMI = aktiv in HU_NBT."),
                 content,
                 Act(L.T("Aggiorna elenco", "Refresh list"), () => RunTask(L.T("Elenco delle release", "Release list"), LoadReleases, false)),
                 Act(L.T("Installa / aggiorna", "Install / update"), DoInstall, true),
@@ -631,7 +660,7 @@ namespace NbtClassic.UI
             {
                 return;
             }
-            string? keep = SelectedRelease()?.Tag;
+            string? keep = SelectedRelease()?.Tag ?? Suggested()?.Tag;
             _relList.BeginUpdate();
             _relList.Items.Clear();
             foreach (GhRelease r in _releases.Where(x => _cPre.Checked || !x.Prerelease))
@@ -639,7 +668,7 @@ namespace NbtClassic.UI
                 var it = new ListViewItem(r.Tag) { Tag = r };
                 it.SubItems.Add(r.Published.ToLocalTime().ToString("yyyy-MM-dd HH:mm"));
                 it.SubItems.Add(r.Prerelease ? "pre-release" : "release");
-                it.SubItems.Add(AaPackage.ZipAsset(r)?.Name ?? "-");
+                it.SubItems.Add(r.Repo);
                 _relList.Items.Add(it);
             }
             _relList.EndUpdate();
@@ -675,13 +704,13 @@ namespace NbtClassic.UI
             }
             string now = _installed != null ? _installed.Summary() : L.T("non letto", "not read");
             string old = _unit != null && _unit.EarlySoftware
-                ? L.T("ATTENZIONE: software molto vecchio (", "WARNING: very old software (") + _unit.NbtVersion
-                    + L.T("). Per le versioni NBT_B ci sono poche conferme: su NBT_B13322A un utente ha avuto la musica solo con la sorgente F6 (pagina 4). Puo' non funzionare.\n\n",
-                        "). There are few reports for NBT_B versions: on NBT_B13322A one user had music only with source F6 (page 4). It may not work.\n\n")
+                ? L.T("ATTENZIONE: software del 2012-2013 (", "WARNING: software of 2012-2013 (") + _unit.NbtVersion
+                    + L.T("). Su queste testate piu' proprietari segnalano la manopola che non risponde (corretta nelle versioni di valinet dalla 2026.12.25.161; con le altre: pagina 4, \"Ripara controller\") e la musica muta (pagina 4: \"Audio F6 / F3\" e, se resta muta, \"Musica via Bluetooth\").\n\n",
+                        "). On these head units several owners report a dead controller (fixed in valinet's versions since 2026.12.25.161; with the others: page 4, \"Fix controller\") and silent music (page 4: \"Audio F6 / F3\" and, if it stays silent, \"Music over Bluetooth\").\n\n")
                 : "";
             if (!Confirm(old + L.T("Installo ", "Install ") + rel.Tag + (rel.Prerelease ? " (pre-release)" : "") + L.T(" sulla testata?\n\nOra: ", " on the head unit?\n\nNow: ") + now
-                + L.T("\n\nSoftware di terzi provato dal suo autore su una sola auto. Scrive solo nelle due cartelle del pacchetto; si toglie con \"Rimuovi\".",
-                    "\n\nThird-party software tried by its author on one car only. It writes only in the two package folders; \"Uninstall\" removes it.")))
+                + L.T("\n\nSoftware di terzi (" + rel.Repo + "). Scrive solo nelle cartelle del pacchetto; si toglie con \"Rimuovi\".",
+                    "\n\nThird-party software (" + rel.Repo + "). It writes only in the package folders; \"Uninstall\" removes it.")))
             {
                 return;
             }
@@ -718,6 +747,7 @@ namespace NbtClassic.UI
                         throw new StepException(L.T("Annullato: niente e' stato scritto.", "Cancelled: nothing was written."));
                     }
                 }
+                string before = _installed.Version;
                 AaInstaller.Install(_nbt!, pkg, gateway);
                 _installed = AaInstaller.ReadInstalled(_nbt!);
                 _profile = _installed.Installed ? AaInstaller.ReadProfile(_nbt!) : null;
@@ -725,9 +755,17 @@ namespace NbtClassic.UI
                 {
                     Log.Write(Credits(pkg.Permission));
                 }
+                string tick = pkg.Staged && AaPackage.CompareVersions(before, AaPackage.OldestValinet) < 0
+                    ? L.T("\n\nUNA VOLTA SOLA, dopo il riavvio, altrimenti il telefono non parte: tieni premuto BACK, OPTION, Settings, Connections, e spunta il tuo telefono in Wired (cavo) o Wireless.",
+                        "\n\nONCE, after the restart, else the phone does not start: hold BACK, OPTION, Settings, Connections, and tick your phone under Wired or Wireless.")
+                    : "";
+                if (tick.Length > 0)
+                {
+                    Log.Write(tick.Trim());
+                }
                 bool restart = _installed.ResetTool && Ui(() => Confirm(L.T("Installato. La voce del menu compare solo dopo un riavvio della testata. Riavvio ora con nbt_reset (schermo nero, radio e navigazione via per circa un minuto)?",
                     "Installed. The menu entry appears only after a restart of the head unit. Restart now with nbt_reset (black screen, radio and navigation gone for about a minute)?")
-                    + (TwoMinutes().Length > 0 ? "\n\n" + TwoMinutes() : "")));
+                    + (TwoMinutes().Length > 0 ? "\n\n" + TwoMinutes() : "") + tick));
                 if (restart)
                 {
                     RestartUnit(gateway);
@@ -778,7 +816,7 @@ namespace NbtClassic.UI
         /// <summary>The 2-minute check of a new slot, in words (empty when the next start has nothing to prove).</summary>
         private string TwoMinutes()
         {
-            if (_installed == null || !_installed.Slots || _installed.SelectedSlot.Proven)
+            if (_installed == null || _installed.PendingVersion.Length == 0 && (!_installed.Slots || _installed.SelectedSlot.Proven))
             {
                 return "";
             }
@@ -859,11 +897,11 @@ namespace NbtClassic.UI
             if (!Confirm(on
                 ? L.T("Alcune auto rifiutano la sorgente della musica, sia F3 sia F6 (ERROR 42 nel log): si sentono indicazioni e Siri, la musica no. Aggiungo due righe in boot.sh dei due slot (NBT_BT_AUDIO=0, NBT_PLAY_AUX=0), SOLO se il log della testata mostra F6 rifiutata: "
                         + "CarPlay resta sul cavo e la musica passa dal Bluetooth del telefono. Gli aggiornamenti fatti con questa app le conservano.\n\n"
-                        + "In iDrive il telefono deve avere Telefono e Audio spuntati nel Bluetooth, e come sorgente in Multimedia va scelto il Bluetooth. Se dopo il collegamento la musica non si sente, scegli un'altra sorgente e poi di nuovo il Bluetooth.\n\n"
+                        + "In iDrive il telefono deve avere Telefono e Audio spuntati nel Bluetooth, e come sorgente in Multimedia va scelto il Bluetooth. Se dopo il collegamento la musica non si sente, scegli un'altra sorgente e poi di nuovo il Bluetooth, oppure sull'iPhone apri il Centro di Controllo e scegli il Bluetooth dell'auto come uscita audio.\n\n"
                         + "E' un ripiego, riferito da un solo proprietario con CarPlay (F31 2013, nbt-android-auto #203); con questa app non ancora provato in auto. Vale dopo un riavvio.\n\nProcedo?",
                     "Some cars refuse the music source, both F3 and F6 (ERROR 42 in the log): prompts and Siri are heard, music is not. I add two lines to boot.sh of the two slots (NBT_BT_AUDIO=0, NBT_PLAY_AUX=0), ONLY if the head unit's log shows F6 refused: "
                         + "CarPlay stays on the cable and the music goes over the phone's Bluetooth. Updates made with this app keep them.\n\n"
-                        + "In iDrive the phone needs Telephone and Audio ticked for Bluetooth, and Bluetooth chosen as the source in Multimedia. If there is no music after connecting, choose another source and then Bluetooth again.\n\n"
+                        + "In iDrive the phone needs Telephone and Audio ticked for Bluetooth, and Bluetooth chosen as the source in Multimedia. If there is no music after connecting, choose another source and then Bluetooth again, or open Control Center on the iPhone and pick the car's Bluetooth as the audio output.\n\n"
                         + "It is a workaround, reported by one owner with CarPlay (F31 2013, nbt-android-auto #203); not tried in a car with this app yet. It applies after a restart.\n\nGo ahead?")
                 : L.T("Tolgo le due righe della musica via Bluetooth da boot.sh dei due slot? Vale dopo un riavvio.", "Remove the two music-over-Bluetooth lines from boot.sh of the two slots? It applies after a restart.")))
             {
@@ -909,8 +947,8 @@ namespace NbtClassic.UI
             }
             bool on = !_installed!.AudioF6;
             if (!Confirm(on
-                ? L.T("Sorgente audio F6 invece di F3. Serve solo se le indicazioni si sentono e la musica no (visto su NBT_B13322A). E' un ripiego: con F6 l'audio puo' non tornare da solo dopo il cambio di sorgente. Vale dopo un riavvio della testata.\n\nAttivo?",
-                    "Audio source F6 instead of F3. Only when prompts are heard and music is not (seen on NBT_B13322A). It is a workaround: with F6 the sound may not come back by itself after a change of source. It applies after a restart of the head unit.\n\nSwitch it on?")
+                ? L.T("Sorgente audio F6 invece di F3. Serve solo se le indicazioni si sentono e la musica no (confermata da proprietari di X3 F25 2014, F30 e NBT_B13322A). E' un ripiego: con F6 l'audio puo' non tornare da solo dopo il cambio di sorgente. Vale dopo un riavvio della testata.\n\nAttivo?",
+                    "Audio source F6 instead of F3. Only when prompts are heard and music is not (confirmed by owners of an X3 F25 2014, an F30 and NBT_B13322A). It is a workaround: with F6 the sound may not come back by itself after a change of source. It applies after a restart of the head unit.\n\nSwitch it on?")
                 : L.T("Torno alla sorgente audio predefinita (F3)? Vale dopo un riavvio della testata.", "Back to the default audio source (F3)? It applies after a restart of the head unit.")))
             {
                 return;
@@ -960,8 +998,8 @@ namespace NbtClassic.UI
 
         private void DoUninstall()
         {
-            if (!Confirm(L.T("Tolgo Android Auto / CarPlay dalla testata? Ferma il servizio e cancella le due cartelle del pacchetto (NbtAndroidAutoRT e Plugins/NbtAndroidAuto), nient'altro.",
-                "Remove Android Auto / CarPlay from the head unit? It stops the service and deletes the two package folders (NbtAndroidAutoRT and Plugins/NbtAndroidAuto), nothing else.")))
+            if (!Confirm(L.T("Tolgo Android Auto / CarPlay dalla testata? Ferma il servizio e cancella le cartelle del pacchetto (NbtAndroidAutoRT, NbtAndroidAutoUpdate e Plugins/NbtAndroidAuto), nient'altro.",
+                "Remove Android Auto / CarPlay from the head unit? It stops the service and deletes the package folders (NbtAndroidAutoRT, NbtAndroidAutoUpdate and Plugins/NbtAndroidAuto), nothing else.")))
             {
                 return;
             }
@@ -1066,7 +1104,7 @@ namespace NbtClassic.UI
 
         private static string Credits(string permission)
         {
-            return "Android Auto / CarPlay: JayJay3071, https://github.com/JayJay3071/nbt-android-auto (PolyForm Noncommercial 1.0.0 / GPL-3.0-only)\n"
+            return "Android Auto / CarPlay: valinet and contributors, https://github.com/valinet/nbt-aacp, and JayJay3071, https://github.com/JayJay3071/nbt-android-auto (PolyForm Noncommercial 1.0.0 / GPL-3.0-only)\n"
                 + "Sharp picture and hardware decoding (nbt_decoder), CarPlay (nbt_carplay) and the head unit reset (nbt_reset): Copyright (c) 2026 Valentin Radu <valentin.radu@valinet.ro>, https://github.com/valinet/nbt-android-auto\n"
                 + "Android Auto core and controller code: NBT-AAD, Copyright (c) 2026 nanaisu, https://github.com/Sq00ky/Supra-iDrive6-Android-Auto\n"
                 + (permission.Length > 0 ? "\nRequired Notice: Copyright (c) 2026 Valentin Radu <valentin.radu@valinet.ro>\n\n" + permission.Trim() + "\n" : "")
@@ -1102,11 +1140,26 @@ namespace NbtClassic.UI
             _lDiag = Theme.Label(L.T("Nessun file salvato in questa sessione.", "No file saved in this session."), Theme.Body, Theme.Dim);
             _lDiag.MaximumSize = new Size(880, 0);
             var what = Note(L.T(
-                "Lo zip contiene: versioni e orologio della testata (versions.txt), i log del pacchetto (logs, logs.prev, snapshots di NbtAndroidAutoRT), i log in /fs/ram3, gateway, versioni dei due slot, vid.dpi, sessions.log, il log di sistema, un riepilogo (uname, cartelle, processi) e il log completo di questa app. Sulla testata legge soltanto.",
-                "The zip holds: versions and clock of the head unit (versions.txt), the package logs (logs, logs.prev, snapshots of NbtAndroidAutoRT), the logs in /fs/ram3, gateway, versions of the two slots, vid.dpi, sessions.log, the system log, an overview (uname, folders, processes) and the complete log of this app. It only reads on the head unit."));
-            Control content = Grid((what, 0), (_lDiag, 0), (new Panel(), 100));
+                "Lo zip contiene: versioni e orologio della testata (versions.txt), i log del pacchetto (logs, logs.prev, snapshots di NbtAndroidAutoRT), i log in /fs/ram3, gateway, versioni dei due slot, vid.dpi, sessions.log, il log di sistema, le tabelle multimediali dell'auto (media.txt: servono agli autori per la musica muta), un riepilogo (uname, cartelle, processi) e il log completo di questa app. Sulla testata legge soltanto.",
+                "The zip holds: versions and clock of the head unit (versions.txt), the package logs (logs, logs.prev, snapshots of NbtAndroidAutoRT), the logs in /fs/ram3, gateway, versions of the two slots, vid.dpi, sessions.log, the system log, the car's media tables (media.txt: the authors need them for silent music), an overview (uname, folders, processes) and the complete log of this app. It only reads on the head unit."));
+            _cbEmergency = Theme.Combo();
+            _cbEmergency.Width = 260;
+            var refresh = Theme.Button(L.T("Aggiorna", "Refresh"));
+            refresh.Click += (s, e) => FillDrives();
+            var prepare = Theme.Button(L.T("Prepara chiavetta d'emergenza", "Prepare emergency stick"));
+            prepare.Click += (s, e) => DoEmergencyStick();
+            _actions.Add(prepare);
+            FillDrives();
+            var stickNote = Note(L.T(
+                "Per quando la testata si riavvia di continuo o iDrive non parte bene dopo l'installazione. Spegne Android Auto / CarPlay senza PC e senza SSH: l'app scrive il file " + SshUnlock.EmergencyFile + " su una chiavetta FAT32 (il resto della chiavetta non viene toccato). "
+                    + "In auto: scollega il telefono, metti la chiavetta nella USB e riavvia la testata. Finche' la chiavetta e' inserita il pacchetto non parte; toglila e riavvia, e tutto torna come prima. Vale dalla 2026.12.14. "
+                    + "Funzione dei due pacchetti: gli autori non l'hanno ancora provata in auto, noi nemmeno. Preparala prima di installare.",
+                "For when the head unit keeps restarting or iDrive does not come up properly after installing. It switches Android Auto / CarPlay off without a PC and without SSH: the app writes the file " + SshUnlock.EmergencyFile + " to a FAT32 stick (nothing else on the stick is touched). "
+                    + "In the car: unplug the phone, put the stick in the USB port and restart the head unit. While the stick is in, the package does not start; take it out and restart, and everything is as before. Since 2026.12.14. "
+                    + "A function of both packages: their authors have not tried it in a car yet, nor have we. Prepare it before installing."));
+            Control content = Grid((what, 0), (_lDiag, 0), (Section(L.T("Chiavetta d'emergenza", "Emergency stick")), 0), (stickNote, 0), (Row(_cbEmergency, refresh, prepare), 0), (new Panel(), 100));
             return Page(null, Theme.Text, L.T("Diagnostica", "Diagnostics"),
-                L.T("Zip completo da allegare alle segnalazioni (a JayJay3071 per il pacchetto, a DeathWalkeR per l'app).", "Complete zip to attach to reports (to JayJay3071 for the package, to DeathWalkeR for the app)."),
+                L.T("Zip completo da allegare alle segnalazioni (a valinet o JayJay3071 per il pacchetto, a DeathWalkeR per l'app).", "Complete zip to attach to reports (to valinet or JayJay3071 for the package, to DeathWalkeR for the app)."),
                 content,
                 Act(L.T("Salva diagnostica", "Save diagnostics"), () => RunTask(L.T("Diagnostica", "Diagnostics"), () =>
                 {
@@ -1131,7 +1184,9 @@ namespace NbtClassic.UI
             {
                 _lInstalled.Text = L.T("Sulla testata: ", "On the head unit: ") + (_installed != null ? _installed.Summary()
                     + (_installed.Gateway.Length > 0 ? "   |   gateway " + _installed.Gateway : "") : L.T("non letto (collega la testata)", "not read (connect the head unit)"));
-                _lInstalled.ForeColor = _installed != null && _installed.Installed ? Theme.Good : Theme.Dim;
+                string load = _installed != null ? _installed.LoadText() : "";
+                _lInstalled.Text += load.Length > 0 ? "\r\n" + load : "";
+                _lInstalled.ForeColor = load.Length > 0 ? Theme.Warn : _installed != null && _installed.Installed ? Theme.Good : Theme.Dim;
             }
             if (_lSlots != null && !_lSlots.IsDisposed)
             {

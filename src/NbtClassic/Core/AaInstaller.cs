@@ -31,6 +31,15 @@ namespace NbtClassic.Core
         public AaSlot SlotA { get; set; } = new AaSlot { Letter = 'a' };
         public AaSlot SlotB { get; set; } = new AaSlot { Letter = 'b' };
 
+        /// <summary>The loader applies installs and removals at the next start (valinet, 2026.12.24 and later).</summary>
+        public bool BootService { get; set; }
+
+        /// <summary>Version waiting for the next restart, "" if none.</summary>
+        public string PendingVersion { get; set; } = "";
+
+        /// <summary>A removal is waiting for the next restart.</summary>
+        public bool PendingRemoval { get; set; }
+
         /// <summary>The slot started at this boot of the head unit; null if none.</summary>
         public char? Running { get; set; }
 
@@ -52,6 +61,39 @@ namespace NbtClassic.Core
 
         /// <summary>F3 or F6, the source the state is about.</summary>
         public string MusicFrom { get; set; } = "";
+
+        /// <summary>What the loader wrote in RAM at this start of the head unit (packages with two slots).</summary>
+        public PluginLoad Load { get; set; } = PluginLoad.NotLoaded;
+
+        /// <summary>Why the page is not in iDrive, with what to do; "" when it runs or nothing can be said.</summary>
+        public string LoadText()
+        {
+            if (PendingVersion.Length > 0)
+            {
+                return L.T("La ", "Version ") + PendingVersion + L.T(" e' pronta e viene installata al prossimo riavvio della testata. Se dopo il riavvio la vedi ancora in attesa qui, iDrive non carica il pacchetto: manca la codifica, REMOTE_HMI = aktiv in HU_NBT (3000 HMI) con E-Sys o BimmerCode.",
+                    " is ready and is installed at the next restart of the head unit. If it is still waiting here after the restart, iDrive does not load the package: the coding is missing, REMOTE_HMI = aktiv in HU_NBT (3000 HMI) with E-Sys or BimmerCode.");
+            }
+            if (PendingRemoval)
+            {
+                return L.T("Rimozione in attesa: riavvia la testata.", "Removal waiting: restart the head unit.");
+            }
+            if (!Slots || !PluginPresent)
+            {
+                return "";
+            }
+            return Load switch
+            {
+                PluginLoad.NotLoaded => L.T("Da quando la testata e' accesa iDrive non ha caricato il pacchetto. Appena installato: riavvia la testata. "
+                        + "Gia' riavviata da piu' di 2 minuti: manca la codifica, REMOTE_HMI = aktiv in HU_NBT (3000 HMI) con E-Sys o BimmerCode; se non basta, opzione 6NR nel FA e ricodifica di HU_NBT.",
+                    "iDrive has not loaded the package since the head unit started. Just installed: restart the head unit. "
+                        + "Restarted more than 2 minutes ago: the coding is missing, REMOTE_HMI = aktiv in HU_NBT (3000 HMI) with E-Sys or BimmerCode; if that is not enough, option 6NR in the FA and code HU_NBT again."),
+                PluginLoad.SwitchedOff => L.T("Il pacchetto e' spento: c'e' la chiavetta d'emergenza (disable_aacp.txt) o il file \"disabled\". Togli la chiavetta e riavvia, oppure installa di nuovo.",
+                    "The package is switched off: the emergency stick (disable_aacp.txt) or the file \"disabled\" is there. Take the stick out and restart, or install again."),
+                PluginLoad.NoGoodSlot => L.T("Nessuna versione e' partita: il primo avvio e' stato interrotto. Installala di nuovo e lascia il quadro acceso 2 minuti dopo il riavvio.",
+                    "No version was started: the first start was cut short. Install it again and leave the ignition on for 2 minutes after the restart."),
+                _ => "",
+            };
+        }
 
         public AaSlot SelectedSlot
         {
@@ -133,7 +175,7 @@ namespace NbtClassic.Core
             {
                 return L.T("non installato", "not installed");
             }
-            string s = Version.Length > 0 ? Version : "?";
+            string s = Version.Length > 0 ? Version : PendingVersion.Length > 0 ? L.T("in attesa del riavvio", "waiting for the restart") : "?";
             if (Slots)
             {
                 s += " (slot " + SelectedSlot.Name + ")";
@@ -200,10 +242,10 @@ namespace NbtClassic.Core
     }
 
     /// <summary>
-    /// Install / update / removal / restart / diagnostic logs of the package of JayJay3071, the same steps as
-    /// nbt_aa_installer.py 2026.11.28 and 2026.12.08 (one folder); the two slots of 2026.12.14 are in
-    /// AaInstaller.Slots.cs. Nothing outside /var/opt/hmi/data/rw/NbtAndroidAutoRT and
-    /// /var/opt/hmi/data/rw/Plugins/NbtAndroidAuto is written (in RAM: only the loader's two files are removed).
+    /// Install / update / removal / restart / diagnostic logs of the package, the same steps as nbt_aa_installer.py
+    /// 2026.11.28 and 2026.12.08 (one folder); the two slots of 2026.12.14 are in AaInstaller.Slots.cs, the packages of
+    /// valinet in AaInstaller.Staged.cs. Nothing outside NbtAndroidAutoRT, NbtAndroidAutoUpdate and
+    /// Plugins/NbtAndroidAuto in /var/opt/hmi/data/rw is written (in RAM: only the loader's two files are removed).
     /// /sbin/shutdown is never run: on one car it left the head unit unable to start until the battery was disconnected.
     /// </summary>
     public static partial class AaInstaller
@@ -227,9 +269,17 @@ namespace NbtClassic.Core
                 SlotA = ReadSlot(nbt, 'a'),
                 SlotB = ReadSlot(nbt, 'b'),
                 ResetTool = FindResetTool(nbt, out _).Length > 0,
+                BootService = LoaderReadsRequests(nbt),
                 NbtAadPresent = nbt.Test("test -d /opt/hmi/ID5/data/ro/Plugins/NbtAad -o -d /var/opt/hmi/data/rw/Plugins/NbtAad"),
             };
             i.Slots = i.SlotA.Present || i.SlotB.Present;
+            string request = ReadRequest(nbt);
+            i.PendingRemoval = request.StartsWith("uninstall", StringComparison.Ordinal);
+            if (request.StartsWith("install ", StringComparison.Ordinal))
+            {
+                byte[]? staged = nbt.Cat(UpdateDir + "/slot/version");
+                i.PendingVersion = staged != null ? Encoding.ASCII.GetString(staged).Trim() : "?";
+            }
             if (i.RtPresent)
             {
                 byte[]? v = i.Slots ? null : nbt.Cat(Rt + "/VERSION");
@@ -242,11 +292,12 @@ namespace NbtClassic.Core
                     i.Knob = ReadKnob(nbt);
                     i.BtMusic = HasBtMusic(ReadBootScript(nbt, i.Selected));
                     (i.Music, i.MusicFrom) = ReadMusicSource(nbt);
+                    i.Load = ReadPluginLoad(nbt);
                 }
                 byte[]? g = nbt.Cat(Rt + "/gateway");
                 i.Gateway = g != null ? CheckedGateway(Encoding.ASCII.GetString(g), false) : "";
             }
-            Log.Write("Android Auto / CarPlay (JayJay3071): " + i.Summary()
+            Log.Write("Android Auto / CarPlay: " + i.Summary()
                 + (i.Installed ? "  |  plugin " + (i.PluginPresent ? "ok" : L.T("assente", "missing")) + ", nbt_reset " + (i.ResetTool ? "ok" : "-")
                     + ", gateway " + (i.Gateway.Length > 0 ? i.Gateway : "-") + (i.SoundOff ? ", iap.off" : "") + (i.DecoderOff ? ", decoder.off" : "") + (i.DecoderHw ? ", decoder.hw" : "") : ""));
             if (i.Slots)
@@ -254,6 +305,10 @@ namespace NbtClassic.Core
                 Log.Write(i.SlotSummary());
                 Log.Write(L.T("Controller iDrive in Android Auto / CarPlay: ", "iDrive controller in Android Auto / CarPlay: ") + i.KnobText());
                 Log.Write(L.T("Musica di Android Auto / CarPlay: ", "Android Auto / CarPlay music: ") + i.MusicText());
+            }
+            if (i.LoadText().Length > 0)
+            {
+                Log.Write(i.LoadText());
             }
             if (i.NbtAadPresent)
             {
@@ -274,8 +329,8 @@ namespace NbtClassic.Core
             }
             if (nbt.Test("test -d /net/hu-omap"))
             {
-                throw new StepException(L.T("Questa e' una NBT EVO (c'e' hu-omap): il pacchetto di JayJay3071 e' solo per l'NBT originale. Per le NBT EVO usa NBT Companion.",
-                    "This is an NBT EVO (hu-omap is there): the package of JayJay3071 is for the original NBT only. For NBT EVO use NBT Companion."));
+                throw new StepException(L.T("Questa e' una NBT EVO (c'e' hu-omap): il pacchetto e' solo per l'NBT originale. Per le NBT EVO usa NBT Companion.",
+                    "This is an NBT EVO (hu-omap is there): the package is for the original NBT only. For NBT EVO use NBT Companion."));
             }
             var checks = new (string cmd, string what, bool required)[]
             {
@@ -315,6 +370,11 @@ namespace NbtClassic.Core
             RequireCompatible(nbt, pkg);
             Preflight(nbt);
             UnitInfo.Read(nbt);
+            if (pkg.Staged)
+            {
+                InstallStaged(nbt, pkg);
+                return;
+            }
             if (pkg.Slots)
             {
                 InstallSlots(nbt, pkg);
@@ -386,7 +446,7 @@ namespace NbtClassic.Core
                 "Installed. Now restart the head unit (\"Restart NBT\"); then Multimedia -> Android Auto / CarPlay."));
         }
 
-        /// <summary>uninstall() of nbt_aa_installer.py: stops the service, removes exactly the two folders.</summary>
+        /// <summary>uninstall() of nbt_aa_installer.py: stops the service, removes exactly the folders of the package.</summary>
         public static void Uninstall(Nbt nbt)
         {
             if (!nbt.Test("test -d '/var/opt/hmi/data/rw'"))
@@ -402,7 +462,12 @@ namespace NbtClassic.Core
             {
                 nbt.Run("slay -f -Q -s KILL " + name, 30);
             }
-            foreach (string dir in new[] { Plugin, Rt })
+            if (QueueSrmUninstall(nbt))
+            {
+                return;
+            }
+            nbt.Run("slay -f -Q -s TERM nbt_remote", 30);
+            foreach (string dir in new[] { Plugin, Rt, UpdateDir })
             {
                 nbt.Run("rm -r '" + dir + "'", 120);
                 bool still = nbt.Test("test -e '" + dir + "'");
@@ -573,6 +638,16 @@ namespace NbtClassic.Core
             Log.Write("  " + (present ? "+ " : "- ") + name.TrimStart('/') + "   " + why);
         }
 
+        /// <summary>
+        /// BMW's media database, SELECT only, as in save_logs() of valinet's installer: it shows whether the car has the
+        /// OnlineEntertainment slot that the music sources F3 and F6 need (ERROR 42, valinet/nbt-aacp #348).
+        /// </summary>
+        private static readonly string MediaQueries = string.Join("; ", new[]
+        {
+            "SELECT * FROM slots", "SELECT * FROM outputdevices", "SELECT * FROM zoneoutputs", "SELECT * FROM _custom_info_",
+            "SELECT slotid, available, active FROM mediastores WHERE slotid IN (SELECT slotid FROM slots WHERE name = 'OnlineEntertainment')",
+        }.Select(q => "LD_LIBRARY_PATH=/lib:/usr/lib /bin/qdbc -dmme \"" + q + "\" 2>&1")) + "; ls -l /mnt/quota/mm/OnlineEntertainment 2>&1";
+
         /// <summary>save_logs() of nbt_aa_installer.py, plus this app's log. Only reads on the head unit.</summary>
         public static string SaveLogs(Nbt nbt)
         {
@@ -593,6 +668,8 @@ namespace NbtClassic.Core
                 Rt + "/sessions.log", Rt + "/sessions.log.1",
                 NativeDir + "/native.log", SlotInfo, SlotFile, SlotDir('a') + "/version", SlotDir('b') + "/version",
                 Rt + "/boot.guard", Rt + "/boot.guard.log", AudioSource,
+                NativeDir + "/wifi.log", NativeDir + "/wifi.log.1", NativeDir + "/iapgate.log", NativeDir + "/btlink.log", "/fs/ram3/nbt-keygen.log",
+                RequestFile, UpdateDir + "/slot/version", SrmConfig, "/fs/ram3/nbt-aa-srm", "/dev/shmem/nbt-aa-srm-hook.log",
             });
             sources.AddRange(NewestSessionLogs(nbt));
             string target = Path.Combine(AppPaths.Diagnostics, "nbt-classic-logs-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".zip");
@@ -625,6 +702,7 @@ namespace NbtClassic.Core
                     count++;
                 }
                 Add(zip, "slog.txt", nbt.Run("sloginfo 2>/dev/null | tail -3000", 60, null, true).Output);
+                Add(zip, "media.txt", nbt.Run(MediaQueries, 30, null, true).Output);
                 Add(zip, "nbt-companion-classic.log", File.ReadAllBytes(Log.FilePath));
             }
             Log.Write(count + L.T(" file della testata salvati: ", " files of the head unit saved: ") + target);

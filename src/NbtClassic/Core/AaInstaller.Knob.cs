@@ -109,6 +109,7 @@ namespace NbtClassic.Core
         /// </summary>
         public static bool SetKnobFix(Nbt nbt, bool on)
         {
+            RequireNoPending(nbt);
             var scripts = new Dictionary<char, string>();
             foreach (char slot in new[] { 'a', 'b' })
             {

@@ -19,6 +19,7 @@ namespace NbtClassic.Core
 
     public sealed class GhRelease
     {
+        public string Repo { get; set; } = "";
         public string Tag { get; set; } = "";
         public string Name { get; set; } = "";
         public bool Prerelease { get; set; }
@@ -82,6 +83,7 @@ namespace NbtClassic.Core
             {
                 string json = Get("https://api.github.com/repos/" + ownerRepo + "/releases?per_page=100&page=" + page);
                 List<GhRelease> chunk = ParseReleases(json);
+                chunk.ForEach(r => r.Repo = ownerRepo);
                 list.AddRange(chunk);
                 if (chunk.Count < 100)
                 {

@@ -28,6 +28,23 @@ namespace NbtClassic.Core
             get { return Target.StartsWith(AaPackage.SlotPrefix, StringComparison.Ordinal); }
         }
 
+        /// <summary>File of valinet's SRM option (/var/opt/sys): checked, never installed by this app.</summary>
+        public bool IsSrm
+        {
+            get { return Target.StartsWith(AaPackage.SrmDir + "/", StringComparison.Ordinal); }
+        }
+
+        /// <summary>Where the file waits for the restart (staged_entries() of valinet's installer).</summary>
+        public string StagedPath
+        {
+            get
+            {
+                return AaPackage.UpdateDir + (InSlot ? "/slot/" + Name
+                    : Target.StartsWith(AaPackage.PluginDir + "/", StringComparison.Ordinal) ? "/plugin/" + Name
+                    : "/rt/" + Target.Substring(AaPackage.RtDir.Length + 1));
+            }
+        }
+
         /// <summary>Where the file goes when the package is installed into slot 'a' or 'b'.</summary>
         public string PathIn(char slot)
         {
@@ -36,16 +53,22 @@ namespace NbtClassic.Core
     }
 
     /// <summary>
-    /// Android Auto / CarPlay package of JayJay3071/nbt-android-auto, taken from the Python zip of a release
-    /// (NBT-AndroidAuto-Python-&lt;version&gt;.zip): payload/manifest.json lists every file with target, mode and SHA-256.
+    /// Android Auto / CarPlay package of valinet/nbt-aacp or JayJay3071/nbt-android-auto, taken from the Python zip of a
+    /// release (NBT-AndroidAuto-Installer-&lt;version&gt;-python.zip, NBT-AndroidAuto-Python-&lt;version&gt;.zip): payload/manifest.json lists every file with target, mode and SHA-256.
     /// Nothing of the package is in this program: it is downloaded from GitHub onto the PC and checked before use.
     /// </summary>
     public sealed class AaPackage
     {
-        public const string Repo = "JayJay3071/nbt-android-auto";
+        public const string JayJay = "JayJay3071/nbt-android-auto";
+
+        /// <summary>The project both packages come from; since 2026.12.24 with wireless, a boot service and two slots.</summary>
+        public const string Valinet = "valinet/nbt-aacp";
+        public static readonly string[] Repos = { Valinet, JayJay };
         public const string RtDir = "/var/opt/hmi/data/rw/NbtAndroidAutoRT";
         public const string PluginDir = "/var/opt/hmi/data/rw/Plugins/NbtAndroidAuto";
-        public const string AssetPrefix = "NBT-AndroidAuto-Python-";
+        public const string UpdateDir = "/var/opt/hmi/data/rw/NbtAndroidAutoUpdate";
+        public const string SrmDir = "/var/opt/sys";
+        public const string LoaderName = "libNbtAndroidAuto.so";
         public const string SumsAsset = "SHA256SUMS.txt";
         public const string SlotPrefix = "{slot}/";
 
@@ -55,18 +78,31 @@ namespace NbtClassic.Core
         /// </summary>
         public const string OldestVersion = "2026.12.08";
 
+        /// <summary>First release of valinet whose install steps this app reproduces.</summary>
+        public const string OldestValinet = "2026.12.24";
+
         public static bool TooOld(string version)
         {
             return CompareVersions(version.TrimStart('v'), OldestVersion) < 0;
         }
 
+        /// <summary>Shown in the list and installed by this app.</summary>
+        public static bool Offered(GhRelease r)
+        {
+            return ZipAsset(r) != null && CompareVersions(r.Tag.TrimStart('v'), r.Repo == Valinet ? OldestValinet : OldestVersion) >= 0;
+        }
+
         /// <summary>
-        /// SHA-256 of the nbt_aa_installer.py versions whose procedure this app reproduces (read on 30/11 and
-        /// 22/12/2026; the app does the steps that belong to the layout of the package: one folder, or two slots).
+        /// SHA-256 of the nbt_aa_installer.py versions whose procedure this app reproduces (read on 30/11, 22/12 and
+        /// 26/12/2026; the app does the steps that belong to the layout of the package: one folder, or two slots).
         /// A release with another installer is used only after the user approves it.
         /// </summary>
         public static readonly Dictionary<string, string> KnownInstallers = new Dictionary<string, string>
         {
+            { "ad636e1e6138929166e405f1b65bcbb466e305fc857e5e49aa8c8ebdc1938b30", "valinet 2026.12.26.166 / 169" },
+            { "f28e2a7b0139d91b394b2244e883fe6b3de4e8faaee20c4c53bbfb557f237aaa", "valinet 2026.12.25.161" },
+            { "8d1020d87c0015088f9a9f78fde48818978f51f4f13e890d345b9d81e2e569b6", "valinet 2026.12.25.154" },
+            { "9d9fa7dd40f3136033ea20a3b418ed54217e833fa5d283bd8e0c8e1620500ec0", "valinet 2026.12.24.150" },
             { "c0412b03c90a947ee4901dcd98f36be2b50d20429d2da4b19c146ef1505577b9", "2026.12.14" },
             { "309855c0210c939368c8bb283fbfd4a857237806246b0464763fe4487e0a1166", "2026.12.08" },
             { "9f7c44c3eaa2514f8a0ed6b734015736ec26534c2c273f4c073eb752d4302aa6", "2026.11.28" },
@@ -75,6 +111,7 @@ namespace NbtClassic.Core
             { "36fd2365588030c8a80466e6c21b95de1b3972ac4b81570ffdd095613442b9ec", "2026.11.10.2" },
         };
 
+        private static readonly Regex ZipName = new Regex(@"^NBT-AndroidAuto-(Python-[0-9][0-9A-Za-z.\-]*|Installer-[0-9][0-9A-Za-z.\-]*-python)\.zip$");
         private static readonly string[] AllowedModes = { "600", "644", "700", "755" };
 
         public string Version { get; private set; } = "";
@@ -85,6 +122,14 @@ namespace NbtClassic.Core
 
         /// <summary>Layout "slots" (2026.12.14 and later): two complete versions, slot-a and slot-b.</summary>
         public bool Slots { get; private set; }
+
+        /// <summary>The loader of the package applies the install at the next start (valinet, 2026.12.24 and later).</summary>
+        public bool Staged { get; private set; }
+
+        public static bool NamesUpdateDir(byte[] loader)
+        {
+            return loader.AsSpan().IndexOf(Encoding.ASCII.GetBytes(UpdateDir)) >= 0;
+        }
 
         public bool InstallerKnown
         {
@@ -98,15 +143,14 @@ namespace NbtClassic.Core
 
         public static GhAsset? ZipAsset(GhRelease r)
         {
-            return r.Assets.FirstOrDefault(a => a.Name.StartsWith(AssetPrefix, StringComparison.OrdinalIgnoreCase)
-                && a.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase));
+            return r.Assets.FirstOrDefault(a => ZipName.IsMatch(a.Name));
         }
 
         /// <summary>Downloads the zip of the release, checks it (GitHub SHA-256, SHA256SUMS.txt, every file of the manifest).</summary>
         public static AaPackage Download(GhRelease rel)
         {
             GhAsset asset = ZipAsset(rel) ?? throw new StepException(L.T("La release ", "Release ") + rel.Name
-                + L.T(" non ha lo zip ", " has no zip ") + AssetPrefix + "*.zip");
+                + L.T(" non ha lo zip del pacchetto.", " has no package zip."));
             byte[] zip = GitHub.DownloadAsset(rel, asset, false);
             GhAsset? sums = rel.Asset(SumsAsset);
             if (sums != null)
@@ -151,7 +195,7 @@ namespace NbtClassic.Core
             using JsonDocument doc = JsonDocument.Parse(Read(man));
             JsonElement root = doc.RootElement;
             p.Version = root.TryGetProperty("version", out JsonElement v) ? v.GetString() ?? "" : "";
-            if (!Regex.IsMatch(p.Version, @"^[0-9][0-9A-Za-z.\-]{0,40}$"))
+            if (!Regex.IsMatch(p.Version, @"^[0-9][0-9A-Za-z.+\-]{0,50}$"))
             {
                 throw new StepException(L.T("Versione del pacchetto non valida: ", "Invalid package version: ") + p.Version);
             }
@@ -203,6 +247,11 @@ namespace NbtClassic.Core
             if (p.Slots)
             {
                 CheckSlotPackage(p);
+                p.Staged = NamesUpdateDir(p.Files.First(f => f.Target == PluginDir + "/" + LoaderName).Data);
+            }
+            if (!p.Staged && p.Files.Any(f => f.IsSrm || f.Target.StartsWith(RtDir + "/", StringComparison.Ordinal) && f.Target.Substring(RtDir.Length + 1).Contains('/')))
+            {
+                throw new StepException(L.T("Il pacchetto ha file fuori posto per la sua struttura.", "The package has files that do not belong to its layout."));
             }
             ZipArchiveEntry? perm = zip.GetEntry(payloadRoot + "slot/PERMISSION-valinet-binary-releases.txt") ?? zip.GetEntry(payloadRoot + "rt/PERMISSION-valinet-binary-releases.txt") ?? zip.GetEntry(top + "PERMISSION-valinet-binary-releases.txt");
             if (perm != null)
@@ -216,7 +265,12 @@ namespace NbtClassic.Core
             return p;
         }
 
-        /// <summary>Only files directly inside the two folders of the package (the installer of JayJay3071 writes nowhere else).</summary>
+        private const string PlainName = "[A-Za-z0-9_][A-Za-z0-9_.-]*";
+
+        /// <summary>
+        /// Only files inside the two folders of the package (one subfolder at most, as wifi-firmware/) and the two files of
+        /// valinet's SRM option, which this app does not install.
+        /// </summary>
         private static void CheckTarget(string target, bool slots)
         {
             if (slots && target.StartsWith(SlotPrefix, StringComparison.Ordinal))
@@ -229,12 +283,11 @@ namespace NbtClassic.Core
                 return;
             }
             Nbt.CheckedPath(target);
-            foreach (string dir in new[] { RtDir, PluginDir })
+            if (Regex.IsMatch(target, "^" + Regex.Escape(PluginDir) + "/" + PlainName + "$")
+                || Regex.IsMatch(target, "^" + Regex.Escape(RtDir) + "/(" + PlainName + "/)?" + PlainName + "$")
+                || target == SrmDir + "/srm.cfg" || target == SrmDir + "/libnbt_aa_guard.so")
             {
-                if (target.StartsWith(dir + "/", StringComparison.Ordinal) && target.IndexOf('/', dir.Length + 1) < 0 && target.Length > dir.Length + 1)
-                {
-                    return;
-                }
+                return;
             }
             throw new StepException(L.T("Destinazione fuori dalle cartelle del pacchetto: ", "Target outside the package folders: ") + target);
         }
@@ -245,7 +298,7 @@ namespace NbtClassic.Core
             foreach (string need in new[]
             {
                 SlotPrefix + "libNbtAndroidAutoMain.so", SlotPrefix + "boot.sh", SlotPrefix + "native_service", SlotPrefix + "nbt_reset",
-                PluginDir + "/libNbtAndroidAuto.so", PluginDir + "/NbtAndroidAuto.manifest",
+                PluginDir + "/" + LoaderName, PluginDir + "/NbtAndroidAuto.manifest",
             })
             {
                 if (!p.Files.Any(f => f.Target == need))
@@ -255,11 +308,11 @@ namespace NbtClassic.Core
             }
         }
 
-        /// <summary>Compares dotted versions number by number (2026.11.24.2 &gt; 2026.11.24).</summary>
+        /// <summary>Compares dotted versions number by number (2026.11.24.2 &gt; 2026.11.24; of "169-f82bc723" the 169 counts).</summary>
         public static int CompareVersions(string a, string b)
         {
-            int[] x = a.Split('.').Select(p => int.TryParse(p, out int n) ? n : 0).ToArray();
-            int[] y = b.Split('.').Select(p => int.TryParse(p, out int n) ? n : 0).ToArray();
+            int[] x = a.Split('.').Select(LeadingNumber).ToArray();
+            int[] y = b.Split('.').Select(LeadingNumber).ToArray();
             for (int i = 0; i < Math.Max(x.Length, y.Length); i++)
             {
                 int c = (i < x.Length ? x[i] : 0).CompareTo(i < y.Length ? y[i] : 0);
@@ -269,6 +322,11 @@ namespace NbtClassic.Core
                 }
             }
             return 0;
+        }
+
+        private static int LeadingNumber(string part)
+        {
+            return int.TryParse(new string(part.TakeWhile(char.IsAsciiDigit).ToArray()), out int n) ? n : 0;
         }
 
         private static byte[] Read(ZipArchiveEntry e)

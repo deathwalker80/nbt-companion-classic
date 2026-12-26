@@ -19,10 +19,10 @@ namespace NbtClassic.Core
         public string Raw { get; set; } = "";
 
         /// <summary>
-        /// NBT_B....: few reports in JayJay3071/nbt-android-auto (question #258 on NBT_B13185A; NBT_B13322A with sound
-        /// through F6).
+        /// Software of 2012-2013 (NBT_B, NBT_C, NBT_D): several owners report a dead iDrive controller and silent music
+        /// (JayJay3071/nbt-android-auto #203, #205, #265, #269; valinet/nbt-aacp discussion 252).
         /// </summary>
-        public bool EarlySoftware => Regex.IsMatch(NbtVersion, "^NBT_B[0-9]");
+        public bool EarlySoftware => Regex.IsMatch(NbtVersion, "^NBT_[BCD][0-9]");
 
         public string Family
         {
