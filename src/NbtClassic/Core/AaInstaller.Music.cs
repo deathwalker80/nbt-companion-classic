@@ -100,9 +100,10 @@ namespace NbtClassic.Core
 
         /// <summary>
         /// Adds the two lines to boot.sh of both slots, or takes them out. Added only when knob.log of this start shows F6
-        /// refused (F3 is the default: F6 comes first) and the telephone stays on Bluetooth. true = something was written.
+        /// refused (F3 is the default: F6 comes first; withoutF3, software of 2012: a refused F3 is enough) and the telephone
+        /// stays on Bluetooth. true = something was written.
         /// </summary>
-        public static bool SetBtMusic(Nbt nbt, bool on)
+        public static bool SetBtMusic(Nbt nbt, bool on, bool withoutF3 = false)
         {
             RequireNoPending(nbt);
             var scripts = new Dictionary<char, string>();
@@ -136,7 +137,7 @@ namespace NbtClassic.Core
                 {
                     throw new StepException(L.T("Quest'auto accetta la sorgente " + source + ": questo rimedio non serve. Niente e' stato scritto.", "This car takes source " + source + ": this workaround is not needed. Nothing was written."));
                 }
-                if (source != "F6")
+                if (source != "F6" && !withoutF3)
                 {
                     throw new StepException(L.T("L'auto rifiuta F3: prova prima \"Audio F6 / F3\", riavvia e fai partire la musica. Se rifiuta anche F6, torna qui. Niente e' stato scritto.",
                         "The car refuses F3: first try \"Audio F6 / F3\", restart and start music. If it refuses F6 as well, come back here. Nothing was written."));

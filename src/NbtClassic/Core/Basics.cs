@@ -180,6 +180,9 @@ namespace NbtClassic.Core
         /// <summary>SHA-256 of installer versions of JayJay3071 not known to this app version, approved by the user.</summary>
         public List<string> ApprovedInstallers { get; set; } = new List<string>();
 
+        /// <summary>Version for which the user chose to stay on audio source F6: not asked again for that one.</summary>
+        public string KeepF6Version { get; set; } = "";
+
         public static Settings Load()
         {
             try

@@ -217,6 +217,10 @@ namespace NbtClassic.UI
                         "WARNING: this is an NBT EVO. This app is for the original NBT: for NBT EVO use NBT Companion.\r\n") : "")
                     + (_installed.NbtAadPresent ? L.T("ATTENZIONE: c'e' anche NbtAad (NBT-AAD): non farli girare insieme.\r\n", "WARNING: NbtAad (NBT-AAD) is also there: do not run both at once.\r\n") : "");
                 Ui(() => _connectInfo.Text = info);
+                if (OfferCorrections() && Ui(() => TryGateway(out _)))
+                {
+                    AskRestart(Ui(() => AaInstaller.CheckedGateway(_tGateway.Text)));
+                }
             }, false, !auto);
         }
 
@@ -251,6 +255,7 @@ namespace NbtClassic.UI
                 "VIA VELOCE, DAL CAVO ENET (senza chiavetta): \"Apri SSH dal cavo\" scarica NBT Tool di MMSA TECH dalla sua pagina GitHub, controlla lo SHA-256 e lo avvia. In auto: quadro acceso, cavo ENET, E-Sys e ISTA chiusi. " +
                 "In NBT Tool, prima scheda: FIND CAR, poi OPEN SSH. Appena la porta 22 risponde questa app si collega da sola. L'SSH resta aperto fino al riavvio della testata: non premere REBOOT NBT in NBT Tool prima di aver finito qui; dopo un riavvio, se serve ancora, si ripete. " +
                 "Android Auto / CarPlay una volta installato non ha bisogno dell'SSH. Secondo il suo autore e' provato su oltre 30 auto; con questa app non ancora.\n\n" +
+                "SE LA TESTATA HA UN BOOTLOADER (BTLD) DIVERSO DA " + EnetSshTool.Bootloader + ", NBT Tool blocca l'apertura: fermati. Lo sblocco e' fatto solo per quel bootloader. Per gli altri (visti: 00001ABA, e un'NBT senza navigatore con schermo da 6.5\") oggi non c'e' un modo sicuro: su quella senza navigatore non hanno funzionato ne' la chiavetta ne' un codice FC valido, gia' pagato. Non comprare codici FC e non forzare: la testata puo' restare morta. (kdrcoding/bmw-headunit-carplay #76 e #94)\n\n" +
                 "VIA CON LA CHIAVETTA (SSH permanente). L'NBT di fabbrica non accetta l'SSH. Via documentata senza smontare la testata (guida \"Enable SSH\" di Bimmerfest, provata dal suo autore su NBT ID4 fino ai livelli 2018):\n" +
                 "1. Un file UPDxxxxx.bin generato da HU Tool (Patching -> NBT-SSH -> Generate). HU Tool e' un programma chiuso di terzi: l'app NON lo contiene e NON genera il file.\n" +
                 "2. \"Prepara chiavetta\": copia quel file su una chiavetta FAT32 vuota col nome UPD + 5 cifre (proposte: le ultime 5 del telaio) e lo rilegge.\n" +
@@ -265,6 +270,7 @@ namespace NbtClassic.UI
                 "QUICK WAY, OVER THE ENET CABLE (no stick): \"Open SSH over ENET\" downloads NBT Tool by MMSA TECH from its GitHub page, checks the SHA-256 and starts it. In the car: ignition on, ENET cable in, E-Sys and ISTA closed. " +
                 "In NBT Tool, first tab: FIND CAR, then OPEN SSH. As soon as port 22 answers this app connects by itself. SSH stays open until the head unit restarts: do not press REBOOT NBT in NBT Tool before you are done here; after a restart, if still needed, do it again. " +
                 "Once installed, Android Auto / CarPlay does not need SSH. According to its author it is tested on 30+ cars; with this app not yet.\n\n" +
+                "IF THE UNIT HAS A BOOTLOADER (BTLD) OTHER THAN " + EnetSshTool.Bootloader + ", NBT Tool blocks the opening: stop. The unlock is made for that bootloader only. For the others (seen: 00001ABA, and an NBT without navigation with the 6.5\" screen) there is no safe way today: on the one without navigation neither the stick nor a valid, paid FC code worked. Do not buy FC codes and do not force it: the head unit can end up dead. (kdrcoding/bmw-headunit-carplay #76 and #94)\n\n" +
                 "WAY WITH THE USB STICK (permanent SSH). The stock NBT does not accept SSH. Documented way without opening the head unit (Bimmerfest \"Enable SSH\" guide, tested by its author on NBT ID4 up to 2018 levels):\n" +
                 "1. A file UPDxxxxx.bin made by HU Tool (Patching -> NBT-SSH -> Generate). HU Tool is a closed third-party program: the app does NOT contain it and does NOT make the file.\n" +
                 "2. \"Prepare stick\": copies that file to an empty FAT32 stick named UPD + 5 digits (proposed: the last 5 of the VIN) and reads it back.\n" +
@@ -324,10 +330,10 @@ namespace NbtClassic.UI
         private void DoOpenOverEnet()
         {
             if (!Confirm(L.T("Scarico NBT Tool di MMSA TECH (programma libero di terzi, GPL-3.0, circa 32 MB) da " + EnetSshTool.Page + ", controllo lo SHA-256 pubblicato da GitHub e lo avvio cosi' com'e'.\n\n" +
-                    "In NBT Tool usa solo la prima scheda: FIND CAR, poi OPEN SSH. Le altre schede (xDrive, lingua, app) modificano altro e non servono.\n\n" +
+                    "In NBT Tool usa solo la prima scheda: FIND CAR, poi OPEN SSH. Le altre schede (xDrive, lingua, app) modificano altro e non servono.\n\nSe il BTLD della testata non e' " + EnetSshTool.Bootloader + ", fermati: per quella non c'e' un modo sicuro di aprire l'SSH.\n\n" +
                     "Quadro acceso, cavo ENET inserito, E-Sys e ISTA chiusi. Procedo?",
                     "I download NBT Tool by MMSA TECH (free third-party program, GPL-3.0, about 32 MB) from " + EnetSshTool.Page + ", check the SHA-256 published by GitHub and start it unchanged.\n\n" +
-                    "In NBT Tool use only the first tab: FIND CAR, then OPEN SSH. The other tabs (xDrive, language, apps) change other things and are not needed.\n\n" +
+                    "In NBT Tool use only the first tab: FIND CAR, then OPEN SSH. The other tabs (xDrive, language, apps) change other things and are not needed.\n\nIf the unit's BTLD is not " + EnetSshTool.Bootloader + ", stop: there is no safe way to open SSH on that one.\n\n" +
                     "Ignition on, ENET cable in, E-Sys and ISTA closed. Go ahead?")))
             {
                 return;
@@ -569,8 +575,8 @@ namespace NbtClassic.UI
 
             _lProfile = Theme.Label("", Theme.Bold, Theme.Dim);
             var profNote = Note(L.T(
-                "Per NBT ID3 lente o che si riavviano, vale per Android Auto e per CarPlay. Basso consumo: 30 fps, 800x480, decoder hardware, niente video in sottofondo, telefono preso solo quando apri la pagina. Vale dopo un riavvio.",
-                "For NBT ID3 units that are slow or restart, for both Android Auto and CarPlay. Low power: 30 fps, 800x480, hardware decoder, no background video, phone taken only when you open the page. Applies after a restart."));
+                "Per NBT ID3 lente o che si riavviano: 800x480, decoder hardware, niente video in sottofondo, telefono preso solo quando apri la pagina; 30 fps solo dalla 2026.12.28.182. Vale dopo un riavvio.",
+                "For NBT ID3 units that are slow or restart: 800x480, hardware decoder, no background video, phone taken only when you open the page; 30 fps only since 2026.12.28.182. Applies after a restart."));
             var applyLp = Theme.Button(L.T("Basso consumo (ID3)", "Low-power profile (ID3)"));
             applyLp.Click += (s, e) => DoApplyLowPower();
             var defLp = Theme.Button(L.T("Predefiniti (720p)", "Defaults (720p)"));
@@ -582,8 +588,8 @@ namespace NbtClassic.UI
             var audio = Theme.Button("Audio F6 / F3");
             audio.Click += (s, e) => DoAudioSource();
             var optNote = Note(L.T(
-                "Solo per due problemi precisi, dalla 2026.12.14: iPhone che si scollega subito, piu' volte di fila (500 mA); indicazioni che si sentono e musica no (F6).",
-                "Only for two specific problems, since 2026.12.14: an iPhone that disconnects at once, again and again (500 mA); prompts are heard and music is not (F6)."));
+                "iPhone che si scollega subito (500 mA); indicazioni si' e musica no (F6; software 2013: meglio la 2026.12.27.174 di valinet o dopo).",
+                "iPhone that disconnects at once (500 mA); prompts but no music (F6; software of 2013: rather valinet's 2026.12.27.174 or later)."));
 
             _lKnob = Theme.Label("", Theme.Bold, Theme.Dim);
             var knobFix = Theme.Button(L.T("Ripara controller", "Fix controller"));
@@ -600,8 +606,8 @@ namespace NbtClassic.UI
             var musicOff = Theme.Button(L.T("Annulla", "Undo"));
             musicOff.Click += (s, e) => DoBtMusic(false);
             var musicNote = Note(L.T(
-                "Se le indicazioni si sentono e la musica no, ne' con F3 ne' con F6: CarPlay resta sul cavo, la musica passa dal Bluetooth del telefono.",
-                "When prompts are heard and music is not, with neither F3 nor F6: CarPlay stays on the cable, the music goes over the phone's Bluetooth."));
+                "Indicazioni si' e musica no, con F3 e con F6, o software del 2012: musica dal Bluetooth, CarPlay dal cavo.",
+                "Prompts but no music, with F3 and with F6, or software of 2012: music over Bluetooth, CarPlay on the cable."));
             _actions.AddRange(new[] { back, applyLp, defLp, ma, audio, knobFix, knobUndo, musicOn, musicOff });
 
             // side by side, so that the page also fits the smallest window
@@ -679,6 +685,35 @@ namespace NbtClassic.UI
             }
         }
 
+        /// <summary>The real way out for software of 2012: BMW's newer software for the same unit (valinet/nbt-aacp README, 30/12/2026).</summary>
+        private static string Update2012()
+        {
+            return L.T("La soluzione vera e' il software BMW piu' recente per la stessa testata: NBT_O16255A per Serie 5, 6 e 7 (F01, F02, F06, F07, F10-F13, F18), NBT_L15184A per Serie 1 e 3 (F20, F21, F30, F31, F35). "
+                    + "Lo fa un concessionario BMW o un codificatore con E-Sys, con un alimentatore collegato all'auto: e' un flash vero, se si interrompe la testata puo' morire. Dopo, SSH, codifica e pacchetto possono essere da rifare.",
+                "The real solution is BMW's newest software for the same head unit: NBT_O16255A for 5, 6 and 7 Series (F01, F02, F06, F07, F10-F13, F18), NBT_L15184A for 1 and 3 Series (F20, F21, F30, F31, F35). "
+                    + "A BMW dealer or a coder with E-Sys does it, with a power supply on the car: it is a real flash, if it breaks off the head unit can be dead. Afterwards SSH, coding and the package may have to be done again.");
+        }
+
+        /// <summary>What does not work on software of 2012-2013 with the version about to be installed, and what to do.</summary>
+        private static string EarlyWarning(UnitInfo unit, string version)
+        {
+            if (!unit.EarlySoftware)
+            {
+                return "";
+            }
+            string music = unit.WithoutF3
+                ? L.T("- Musica: questo software non ha la sorgente F3 e nessuna versione del pacchetto la fa sentire. Ripiego, dopo l'installazione: pagina 4, \"Musica via Bluetooth\". ",
+                    "- Music: this software has no source F3 and no version of the package can play it. Workaround, after installing: page 4, \"Music over Bluetooth\". ") + Update2012()
+                : AaPackage.MusicFixed2013(version)
+                    ? L.T("- Musica: con questa versione si sente sulla sorgente normale F3.", "- Music: this version plays it on the normal source F3.")
+                    : L.T("- Musica: con questa versione resta muta. Scegli la 2026.12.27.174 o successiva di valinet (pre-release).",
+                        "- Music: silent with this version. Choose valinet's 2026.12.27.174 or later (pre-release).");
+            string knob = AaPackage.CompareVersions(version, "2026.12.25.161") >= 0
+                ? L.T("- Manopola iDrive: corretta in questa versione.", "- iDrive controller: fixed in this version.")
+                : L.T("- Manopola iDrive: se non risponde, pagina 4, \"Ripara controller\".", "- iDrive controller: if it does nothing, page 4, \"Fix controller\".");
+            return L.T("ATTENZIONE: software del ", "WARNING: software of ") + unit.SoftwareYear + " (" + unit.NbtVersion + ").\n" + music + "\n" + knob + "\n\n";
+        }
+
         private void DoInstall()
         {
             GhRelease? rel = SelectedRelease();
@@ -703,11 +738,7 @@ namespace NbtClassic.UI
                 return;
             }
             string now = _installed != null ? _installed.Summary() : L.T("non letto", "not read");
-            string old = _unit != null && _unit.EarlySoftware
-                ? L.T("ATTENZIONE: software del 2012-2013 (", "WARNING: software of 2012-2013 (") + _unit.NbtVersion
-                    + L.T("). Su queste testate piu' proprietari segnalano la manopola che non risponde (corretta nelle versioni di valinet dalla 2026.12.25.161; con le altre: pagina 4, \"Ripara controller\") e la musica muta (pagina 4: \"Audio F6 / F3\" e, se resta muta, \"Musica via Bluetooth\").\n\n",
-                        "). On these head units several owners report a dead controller (fixed in valinet's versions since 2026.12.25.161; with the others: page 4, \"Fix controller\") and silent music (page 4: \"Audio F6 / F3\" and, if it stays silent, \"Music over Bluetooth\").\n\n")
-                : "";
+            string old = _unit != null ? EarlyWarning(_unit, rel.Tag.TrimStart('v')) : "";
             if (!Confirm(old + L.T("Installo ", "Install ") + rel.Tag + (rel.Prerelease ? " (pre-release)" : "") + L.T(" sulla testata?\n\nOra: ", " on the head unit?\n\nNow: ") + now
                 + L.T("\n\nREMOTE_HMI deve essere codificato. Se lo e' gia', non toccare TERMINAL_UI con BimmerCode: su piu' auto ha rovinato la codifica, e il pacchetto ha funzionato anche senza.",
                     "\n\nREMOTE_HMI has to be coded. If it already is, leave TERMINAL_UI alone in BimmerCode: on several cars it damaged the coding, and the package has worked without it.")
@@ -765,7 +796,8 @@ namespace NbtClassic.UI
                 {
                     Log.Write(tick.Trim());
                 }
-                bool restart = _installed.ResetTool && Ui(() => Confirm(L.T("Installato. La voce del menu compare solo dopo un riavvio della testata. Riavvio ora con nbt_reset (schermo nero, radio e navigazione via per circa un minuto)?",
+                OfferCorrections();
+                bool restart = _installed!.ResetTool && Ui(() => Confirm(L.T("Installato. La voce del menu compare solo dopo un riavvio della testata. Riavvio ora con nbt_reset (schermo nero, radio e navigazione via per circa un minuto)?",
                     "Installed. The menu entry appears only after a restart of the head unit. Restart now with nbt_reset (black screen, radio and navigation gone for about a minute)?")
                     + (TwoMinutes().Length > 0 ? "\n\n" + TwoMinutes() : "") + tick));
                 if (restart)
@@ -773,6 +805,50 @@ namespace NbtClassic.UI
                     RestartUnit(gateway);
                 }
             });
+        }
+
+        /// <summary>
+        /// Two settings that do harm with the version on the head unit: 30 fps where the video stops (black screen), and audio
+        /// source F6 where F3 plays by now. Asks for each of them and corrects it. true = something was written: restart.
+        /// </summary>
+        private bool OfferCorrections()
+        {
+            bool written = false;
+            if (_installed == null || !_installed.Installed || _unit == null || _unit.IsEvo)
+            {
+                return false;
+            }
+            if (_profile != null && _profile.Fps30Breaks)
+            {
+                Log.Write(L.T("30 fps attivi con una versione prima della 2026.12.28.182: lo schermo puo' restare nero.", "30 fps set with a version before 2026.12.28.182: the screen can stay black."));
+                if (Ui(() => Confirm(L.T("Sulla testata e' attivo il limite a 30 fps (dal profilo \"Basso consumo\" o dal menu iDrive). Con le versioni prima della 2026.12.28.182 il video si ferma all'avvio e lo schermo resta nero.\n\nTolgo i 30 fps? Il resto delle impostazioni non cambia. Vale dopo un riavvio.",
+                    "The 30 fps limit is set on the head unit (by the \"Low-power profile\" or the iDrive menu). With versions before 2026.12.28.182 the video stops at the start and the screen stays black.\n\nRemove the 30 fps limit? The other settings stay as they are. It applies after a restart."))))
+                {
+                    AaInstaller.RemoveFps30(_nbt!);
+                    written = true;
+                }
+            }
+            string version = _installed.PendingVersion.Length > 0 ? _installed.PendingVersion : _installed.Version;
+            if (_installed.AudioF6 && AaPackage.MusicFixed2013(version) && !_unit.WithoutF3 && _settings.KeepF6Version != version)
+            {
+                if (Ui(() => Confirm(L.T("La musica usa la sorgente F6, un ripiego. Con la ", "Music uses source F6, a workaround. With ") + version
+                    + L.T(" la sorgente normale F3 funziona anche sui software del 2013 e l'audio torna da solo dopo un cambio di sorgente.\n\nTorno a F3? Vale dopo un riavvio. Se la musica resta muta, rimetti F6 da pagina 4.",
+                        " the normal source F3 also works with software of 2013, and the sound comes back by itself after a change of source.\n\nBack to F3? It applies after a restart. If music stays silent, set F6 again on page 4."))))
+                {
+                    AaInstaller.SetAudioF6(_nbt!, false);
+                    written = true;
+                }
+                else
+                {
+                    _settings.KeepF6Version = version;
+                    _settings.Save();
+                }
+            }
+            if (written)
+            {
+                ReadAaState();
+            }
+            return written;
         }
 
         private void ReadAaState()
@@ -860,6 +936,7 @@ namespace NbtClassic.UI
             {
                 AaInstaller.SwitchSlot(_nbt!);
                 ReadAaState();
+                OfferCorrections();
                 AskRestart(gateway);
             });
         }
@@ -896,22 +973,23 @@ namespace NbtClassic.UI
             {
                 return;
             }
-            if (!Confirm(on
-                ? L.T("Alcune auto rifiutano la sorgente della musica, sia F3 sia F6 (ERROR 42 nel log): si sentono indicazioni e Siri, la musica no. Aggiungo due righe in boot.sh dei due slot (NBT_BT_AUDIO=0, NBT_PLAY_AUX=0), SOLO se il log della testata mostra F6 rifiutata: "
+            string better = on && _unit != null && _unit.WithoutF3 ? _unit.NbtVersion + ": " + Update2012() + "\n\n" : "";
+            if (!Confirm(better + (on
+                ? L.T("Alcune auto rifiutano la sorgente della musica, sia F3 sia F6 (ERROR 42 nel log): si sentono indicazioni e Siri, la musica no. Aggiungo due righe in boot.sh dei due slot (NBT_BT_AUDIO=0, NBT_PLAY_AUX=0), SOLO se il log della testata mostra F6 rifiutata (F3 per i software del 2012): "
                         + "CarPlay resta sul cavo e la musica passa dal Bluetooth del telefono. Gli aggiornamenti fatti con questa app le conservano.\n\n"
                         + "In iDrive il telefono deve avere Telefono e Audio spuntati nel Bluetooth, e come sorgente in Multimedia va scelto il Bluetooth. Se dopo il collegamento la musica non si sente, scegli un'altra sorgente e poi di nuovo il Bluetooth, oppure sull'iPhone apri il Centro di Controllo e scegli il Bluetooth dell'auto come uscita audio.\n\n"
                         + "E' un ripiego, riferito da un solo proprietario con CarPlay (F31 2013, nbt-android-auto #203); con questa app non ancora provato in auto. Vale dopo un riavvio.\n\nProcedo?",
-                    "Some cars refuse the music source, both F3 and F6 (ERROR 42 in the log): prompts and Siri are heard, music is not. I add two lines to boot.sh of the two slots (NBT_BT_AUDIO=0, NBT_PLAY_AUX=0), ONLY if the head unit's log shows F6 refused: "
+                    "Some cars refuse the music source, both F3 and F6 (ERROR 42 in the log): prompts and Siri are heard, music is not. I add two lines to boot.sh of the two slots (NBT_BT_AUDIO=0, NBT_PLAY_AUX=0), ONLY if the head unit's log shows F6 refused (F3 for software of 2012): "
                         + "CarPlay stays on the cable and the music goes over the phone's Bluetooth. Updates made with this app keep them.\n\n"
                         + "In iDrive the phone needs Telephone and Audio ticked for Bluetooth, and Bluetooth chosen as the source in Multimedia. If there is no music after connecting, choose another source and then Bluetooth again, or open Control Center on the iPhone and pick the car's Bluetooth as the audio output.\n\n"
                         + "It is a workaround, reported by one owner with CarPlay (F31 2013, nbt-android-auto #203); not tried in a car with this app yet. It applies after a restart.\n\nGo ahead?")
-                : L.T("Tolgo le due righe della musica via Bluetooth da boot.sh dei due slot? Vale dopo un riavvio.", "Remove the two music-over-Bluetooth lines from boot.sh of the two slots? It applies after a restart.")))
+                : L.T("Tolgo le due righe della musica via Bluetooth da boot.sh dei due slot? Vale dopo un riavvio.", "Remove the two music-over-Bluetooth lines from boot.sh of the two slots? It applies after a restart."))))
             {
                 return;
             }
             RunTask(on ? L.T("Musica via Bluetooth", "Music over Bluetooth") : L.T("Annullamento della musica via Bluetooth", "Undo of music over Bluetooth"), () =>
             {
-                bool written = AaInstaller.SetBtMusic(_nbt!, on);
+                bool written = AaInstaller.SetBtMusic(_nbt!, on, _unit != null && _unit.WithoutF3);
                 ReadAaState();
                 if (written)
                 {
@@ -948,10 +1026,18 @@ namespace NbtClassic.UI
                 return;
             }
             bool on = !_installed!.AudioF6;
-            if (!Confirm(on
+            string better = !on || _unit == null ? ""
+                : _unit.WithoutF3 ? L.T("Il software di quest'auto (" + _unit.NbtVersion + ") e' del 2012: F6 di solito viene rifiutata come F3. Il ripiego e' \"Musica via Bluetooth\", qui sotto nella pagina. ",
+                    "This car's software (" + _unit.NbtVersion + ") is of 2012: F6 is usually refused like F3. The workaround is \"Music over Bluetooth\", further down the page. ") + Update2012() + "\n\n"
+                : AaPackage.MusicFixed2013(_installed.Version) ? L.T("Con la " + _installed.Version + " F3 funziona sui software dal 2013 in poi: F6 di norma non serve.\n\n",
+                    "With " + _installed.Version + " F3 works with software since 2013: F6 is normally not needed.\n\n")
+                : _unit.SoftwareYear == 2013 ? L.T("Il software di quest'auto e' del 2013: la soluzione vera e' installare la 2026.12.27.174 o successiva di valinet, che fa sentire la musica con F3.\n\n",
+                    "This car's software is of 2013: the real solution is valinet's 2026.12.27.174 or later, which plays music with F3.\n\n")
+                : "";
+            if (!Confirm(better + (on
                 ? L.T("Sorgente audio F6 invece di F3. Serve solo se le indicazioni si sentono e la musica no (confermata da proprietari di X3 F25 2014, F30 e NBT_B13322A). E' un ripiego: con F6 l'audio puo' non tornare da solo dopo il cambio di sorgente. Vale dopo un riavvio della testata.\n\nAttivo?",
                     "Audio source F6 instead of F3. Only when prompts are heard and music is not (confirmed by owners of an X3 F25 2014, an F30 and NBT_B13322A). It is a workaround: with F6 the sound may not come back by itself after a change of source. It applies after a restart of the head unit.\n\nSwitch it on?")
-                : L.T("Torno alla sorgente audio predefinita (F3)? Vale dopo un riavvio della testata.", "Back to the default audio source (F3)? It applies after a restart of the head unit.")))
+                : L.T("Torno alla sorgente audio predefinita (F3)? Vale dopo un riavvio della testata.", "Back to the default audio source (F3)? It applies after a restart of the head unit."))))
             {
                 return;
             }
@@ -1051,8 +1137,8 @@ namespace NbtClassic.UI
                 Warn(ex.Message);
                 return;
             }
-            if (!Confirm(L.T("Scrivo il profilo basso consumo (ID3), per Android Auto e CarPlay: 30 fps, immagine 800x480, decoder hardware dell'auto, niente video in sottofondo, e telefono preso solo quando apri la pagina (niente connessione automatica). Tocca solo i file-marcatore in NbtAndroidAutoRT. Vale dopo un riavvio della testata.",
-                "Write the low-power profile (ID3), for Android Auto and CarPlay: 30 fps, 800x480 picture, the car's hardware decoder, no background video, and the phone taken only when you open the page (no auto-connect). It only touches the marker files in NbtAndroidAutoRT. It applies after a restart of the head unit.")))
+            if (!Confirm(L.T("Scrivo il profilo basso consumo (ID3), per Android Auto e CarPlay: 30 fps (solo se tutte le versioni sulla testata sono dalla 2026.12.28.182 in poi, altrimenti restano 60: a 30 lo schermo puo' restare nero), immagine 800x480, decoder hardware dell'auto, niente video in sottofondo, e telefono preso solo quando apri la pagina (niente connessione automatica). Tocca solo i file-marcatore in NbtAndroidAutoRT. Vale dopo un riavvio della testata.",
+                "Write the low-power profile (ID3), for Android Auto and CarPlay: 30 fps (only when every version on the head unit is 2026.12.28.182 or later, else it stays at 60: at 30 the screen can stay black), 800x480 picture, the car's hardware decoder, no background video, and the phone taken only when you open the page (no auto-connect). It only touches the marker files in NbtAndroidAutoRT. It applies after a restart of the head unit.")))
             {
                 return;
             }
@@ -1142,8 +1228,8 @@ namespace NbtClassic.UI
             _lDiag = Theme.Label(L.T("Nessun file salvato in questa sessione.", "No file saved in this session."), Theme.Body, Theme.Dim);
             _lDiag.MaximumSize = new Size(880, 0);
             var what = Note(L.T(
-                "Lo zip contiene: versioni e orologio della testata (versions.txt), i log del pacchetto (logs, logs.prev, snapshots di NbtAndroidAutoRT), i log in /fs/ram3, gateway, versioni dei due slot, vid.dpi, sessions.log, il log di sistema, le tabelle multimediali dell'auto (media.txt: servono agli autori per la musica muta), un riepilogo (uname, cartelle, processi) e il log completo di questa app. Sulla testata legge soltanto.",
-                "The zip holds: versions and clock of the head unit (versions.txt), the package logs (logs, logs.prev, snapshots of NbtAndroidAutoRT), the logs in /fs/ram3, gateway, versions of the two slots, vid.dpi, sessions.log, the system log, the car's media tables (media.txt: the authors need them for silent music), an overview (uname, folders, processes) and the complete log of this app. It only reads on the head unit."));
+                "Due zip con gli stessi file: \"complete\" con tutto, da mandare in privato, e \"public\" senza telaio, numeri di telefono, nomi, vie, reti Wi-Fi e posizioni, da allegare in pubblico (toglie solo i tipi noti, elencati in privacy.txt: dagli un'occhiata prima di pubblicarlo). Contengono: versioni e orologio della testata (versions.txt), i log del pacchetto (logs, logs.prev, snapshots di NbtAndroidAutoRT), i log in /fs/ram3, gateway, versioni dei due slot, vid.dpi, sessions.log, il log di sistema, le tabelle multimediali dell'auto (media.txt: servono agli autori per la musica muta), un riepilogo (uname, cartelle, processi) e il log completo di questa app. Sulla testata legge soltanto.",
+                "Two zips with the same files: \"complete\" with everything, to send privately, and \"public\" without VIN, telephone numbers, names, streets, Wi-Fi networks and positions, to attach in public (only known kinds are removed, listed in privacy.txt: look through it before posting). They hold: versions and clock of the head unit (versions.txt), the package logs (logs, logs.prev, snapshots of NbtAndroidAutoRT), the logs in /fs/ram3, gateway, versions of the two slots, vid.dpi, sessions.log, the system log, the car's media tables (media.txt: the authors need them for silent music), an overview (uname, folders, processes) and the complete log of this app. It only reads on the head unit."));
             _cbEmergency = Theme.Combo();
             _cbEmergency.Width = 260;
             var refresh = Theme.Button(L.T("Aggiorna", "Refresh"));
@@ -1161,12 +1247,12 @@ namespace NbtClassic.UI
                     + "A function of both packages: their authors have not tried it in a car yet, nor have we. Prepare it before installing."));
             Control content = Grid((what, 0), (_lDiag, 0), (Section(L.T("Chiavetta d'emergenza", "Emergency stick")), 0), (stickNote, 0), (Row(_cbEmergency, refresh, prepare), 0), (new Panel(), 100));
             return Page(null, Theme.Text, L.T("Diagnostica", "Diagnostics"),
-                L.T("Zip completo da allegare alle segnalazioni (a valinet o JayJay3071 per il pacchetto, a DeathWalkeR per l'app).", "Complete zip to attach to reports (to valinet or JayJay3071 for the package, to DeathWalkeR for the app)."),
+                L.T("Zip per le segnalazioni (a valinet o JayJay3071 per il pacchetto, a DeathWalkeR per l'app).", "Zips for reports (to valinet or JayJay3071 for the package, to DeathWalkeR for the app)."),
                 content,
                 Act(L.T("Salva diagnostica", "Save diagnostics"), () => RunTask(L.T("Diagnostica", "Diagnostics"), () =>
                 {
-                    string zip = AaInstaller.SaveLogs(_nbt!);
-                    Ui(() => _lDiag.Text = L.T("Salvato: ", "Saved: ") + zip);
+                    (string complete, string cleaned) = AaInstaller.SaveLogs(_nbt!);
+                    Ui(() => _lDiag.Text = L.T("Completo: ", "Complete: ") + complete + "\r\n" + L.T("Da pubblicare: ", "To post: ") + cleaned);
                 }), true),
                 Act(L.T("Apri cartella", "Open folder"), () => OpenFolder(AppPaths.Diagnostics)));
         }
@@ -1220,7 +1306,7 @@ namespace NbtClassic.UI
                 if (_installed != null && _installed.Installed && _profile != null)
                 {
                     _lProfile.Text = L.T("Video: ", "Video: ") + _profile.Summary();
-                    _lProfile.ForeColor = _profile.LowPower ? Theme.Good : Theme.Dim;
+                    _lProfile.ForeColor = _profile.Fps30Breaks ? Theme.Warn : _profile.LowPower ? Theme.Good : Theme.Dim;
                 }
                 else
                 {

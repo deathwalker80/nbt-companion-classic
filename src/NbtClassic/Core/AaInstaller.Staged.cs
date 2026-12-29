@@ -7,7 +7,7 @@ namespace NbtClassic.Core
 {
     /// <summary>
     /// Packages of valinet/nbt-aacp since 2026.12.24: the same steps, in the same order, as install() of nbt_aa_installer.py
-    /// 2026.12.24.150 to 2026.12.26.169, without its SRM option. The whole package goes into NbtAndroidAutoUpdate, then the new
+    /// 2026.12.24.150 to 2026.12.29.204, without its SRM option. The whole package goes into NbtAndroidAutoUpdate, then the new
     /// loader, and the request last: the loader puts the package into the slot not in use at the next start of the head unit
     /// (src/srm/aa_service.h). Without the request nothing is applied, so an install cut short changes no version.
     /// </summary>
@@ -74,6 +74,7 @@ namespace NbtClassic.Core
                 {
                     nbt.Must("mkdir -p '" + Nbt.CheckedPath(dir) + "'", 30);
                 }
+                int reconnects = nbt.Reconnects;
                 int n = 0;
                 foreach (PayloadFile f in files)
                 {
@@ -81,6 +82,7 @@ namespace NbtClassic.Core
                     Log.Write("  write " + f.Name.PadRight(46) + " " + f.Data.Length.ToString().PadLeft(8) + " bytes  (" + n + "/" + files.Count + ")");
                     nbt.Put(f.Data, f.StagedPath, f.Mode);
                 }
+                WriteAgainAfterDrop(nbt, reconnects, files.Select(f => (f, f.StagedPath)).ToList());
                 nbt.Put(Encoding.ASCII.GetBytes(pkg.Version + "\n"), UpdateDir + "/slot/version", "644");
 
                 // 2. the loader that applies it; it also starts the version in use now, should the request never come

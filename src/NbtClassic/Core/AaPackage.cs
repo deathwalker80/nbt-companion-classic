@@ -93,13 +93,15 @@ namespace NbtClassic.Core
         }
 
         /// <summary>
-        /// SHA-256 of the nbt_aa_installer.py versions whose procedure this app reproduces (read on 30/11, 22/12 and
-        /// 26/12/2026; the app does the steps that belong to the layout of the package: one folder, or two slots).
+        /// SHA-256 of the nbt_aa_installer.py versions whose procedure this app reproduces (read on 30/11, 22/12, 26/12,
+        /// 29/12 and 30/12/2026; the app does the steps that belong to the layout of the package: one folder, or two slots).
         /// A release with another installer is used only after the user approves it.
         /// </summary>
         public static readonly Dictionary<string, string> KnownInstallers = new Dictionary<string, string>
         {
-            { "ad636e1e6138929166e405f1b65bcbb466e305fc857e5e49aa8c8ebdc1938b30", "valinet 2026.12.26.166 / 169" },
+            { "6a4ffc06e2bcc7bd07b92d5991f2d342aaef4ecdc331c8683c3091e8a739290e", "valinet 2026.12.29.203 / 204" },
+            { "cf5ee36a60fea472a02c20e0021b1a44917656a1086d25071b71a092aa6a95f2", "valinet 2026.12.28.182 to 2026.12.29.199" },
+            { "ad636e1e6138929166e405f1b65bcbb466e305fc857e5e49aa8c8ebdc1938b30", "valinet 2026.12.26.166 to 2026.12.27.174" },
             { "f28e2a7b0139d91b394b2244e883fe6b3de4e8faaee20c4c53bbfb557f237aaa", "valinet 2026.12.25.161" },
             { "8d1020d87c0015088f9a9f78fde48818978f51f4f13e890d345b9d81e2e569b6", "valinet 2026.12.25.154" },
             { "9d9fa7dd40f3136033ea20a3b418ed54217e833fa5d283bd8e0c8e1620500ec0", "valinet 2026.12.24.150" },
@@ -129,6 +131,24 @@ namespace NbtClassic.Core
         public static bool NamesUpdateDir(byte[] loader)
         {
             return loader.AsSpan().IndexOf(Encoding.ASCII.GetBytes(UpdateDir)) >= 0;
+        }
+
+        /// <summary>
+        /// nbt_decoder sets the car's own video stream to 30 when the phone is asked for 30 fps, and at 30 that stream stops for
+        /// good: black screen (valinet/nbt-aacp discussion 418). Fixed in 2026.12.28.182, where the option "--fps" is gone.
+        /// </summary>
+        public static bool StopsAt30Fps(byte[] decoder)
+        {
+            return decoder.AsSpan().IndexOf(Encoding.ASCII.GetBytes("--fps")) >= 0;
+        }
+
+        /// <summary>
+        /// valinet's version with music on source F3 also with software of 2013 (since 2026.12.27.174, valinet/nbt-aacp #348).
+        /// Its versions end in the build and its commit ("174-f564d09d"); JayJay3071's do not.
+        /// </summary>
+        public static bool MusicFixed2013(string version)
+        {
+            return Regex.IsMatch(version, @"^\d{4}\.\d+\.\d+\.\d+-[0-9a-f]{7,}") && CompareVersions(version, "2026.12.27.174") >= 0;
         }
 
         public bool InstallerKnown

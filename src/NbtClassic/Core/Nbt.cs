@@ -81,11 +81,14 @@ namespace NbtClassic.Core
                 Timeout = TimeSpan.FromSeconds(20),
             };
             var client = new SshClient(info);
+            string? hostKey = null;
             client.HostKeyReceived += (s, e) =>
             {
-                // lay users cannot verify host keys; the link is a direct cable to the car. The fingerprint is logged.
+                // lay users cannot verify host keys; the link is a direct cable to the car. The fingerprint is logged, and a
+                // connection made again after a drop must find the same one.
                 Log.Write("SSH host key " + e.HostKeyName + " " + e.FingerPrintSHA256);
-                e.CanTrust = true;
+                hostKey ??= e.FingerPrintSHA256;
+                e.CanTrust = hostKey == e.FingerPrintSHA256;
             };
             client.KeepAliveInterval = TimeSpan.FromSeconds(15);
             try
@@ -238,9 +241,25 @@ namespace NbtClassic.Core
             return path;
         }
 
+        /// <summary>How many times the connection was made again after a drop (see Put).</summary>
+        public int Reconnects { get; private set; }
+
+        private const int MaxResumes = 5;
+        private const int ReconnectSeconds = 120;
+        private const int PieceSize = 256 * 1024;
+
+        /// <summary>The connection dropped, or the head unit does not answer any more: Put connects again and goes on.</summary>
+        private sealed class LinkLostException : Exception
+        {
+            public LinkLostException(string message) : base(message)
+            {
+            }
+        }
+
         /// <summary>
         /// Writes a file atomically, as put() of nbt_aa_installer.py: target.tmp, read back, compare, chmod, rename.
-        /// A running HMI never sees a half-written file.
+        /// A running HMI never sees a half-written file. If the connection drops it is made again and the file goes on from
+        /// where it stopped, in small pieces.
         /// </summary>
         public void Put(byte[] data, string target, string mode)
         {
@@ -249,19 +268,141 @@ namespace NbtClassic.Core
             {
                 throw new StepException("mode " + mode);
             }
-            string tmp = target + ".tmp";
-            CmdResult w = Run("cat > '" + tmp + "'", 180, data, true);
-            if (!w.Ok)
+            for (int resumes = 0; ; resumes++)
             {
-                throw new StepException(L.T("Scrittura non riuscita: ", "Write failed: ") + tmp + " " + w.All.Trim());
+                try
+                {
+                    PutOnce(data, target, mode, resumes > 0);
+                    return;
+                }
+                catch (LinkLostException ex)
+                {
+                    if (resumes == MaxResumes)
+                    {
+                        throw new StepException(L.T("Il collegamento cade di continuo durante la scrittura di ", "The connection keeps dropping while writing ") + target
+                            + L.T(": controlla cavo e presa OBD, quadro acceso, e riprova.", ": check the cable and the OBD socket, ignition on, and try again."));
+                    }
+                    Log.Write(L.T("Collegamento caduto durante la scrittura di ", "Connection dropped while writing ") + target + " (" + ex.Message.Trim() + ")");
+                    Reconnect();
+                }
             }
-            CmdResult back = Run("cat '" + tmp + "'", 180, null, true);
-            if (!back.Ok || !back.Output.SequenceEqual(data))
+        }
+
+        private void PutOnce(byte[] data, string target, string mode, bool resume)
+        {
+            string tmp = target + ".tmp";
+            string place = "chmod " + mode + " '" + tmp + "' && mv '" + tmp + "' '" + target + "'";
+            if (!resume)
             {
-                Run("rm -f '" + tmp + "'", 30, null, true);
+                MustWrite(LinkRun("cat > '" + tmp + "'", 180, data), tmp);
+            }
+            else
+            {
+                if (LinkRun("test -f '" + tmp + "'", 30).Exit != 0 && SameContent(target, data))
+                {
+                    // the drop came right after the rename
+                    MustWrite(LinkRun("chmod " + mode + " '" + target + "'", 30), target);
+                    return;
+                }
+                int have = KeepWritten(tmp, data);
+                Log.Write(L.T("  riprendo da ", "  going on from ") + have + L.T(" di ", " of ") + data.Length + " byte");
+                for (int at = have; at < data.Length; at += PieceSize)
+                {
+                    MustWrite(LinkRun("cat >> '" + tmp + "'", 60, data.AsSpan(at, Math.Min(PieceSize, data.Length - at)).ToArray()), tmp);
+                }
+            }
+            if (!SameContent(tmp, data))
+            {
+                LinkRun("rm -f '" + tmp + "'", 30);
                 throw new StepException(L.T("Il file riletto non e' identico all'originale: ", "Read-back mismatch: ") + target);
             }
-            Must("chmod " + mode + " '" + tmp + "' && mv '" + tmp + "' '" + target + "'", 30, null, true);
+            MustWrite(LinkRun(place, 30), target);
+        }
+
+        /// <summary>
+        /// How much of the file is already there and right. The part goes into a new file first: the write that was cut off may
+        /// still be open on the head unit, and must not reach the file that goes on.
+        /// </summary>
+        private int KeepWritten(string tmp, byte[] data)
+        {
+            string part = tmp + ".part";
+            LinkRun("rm -f '" + part + "'; test -f '" + tmp + "' && cp '" + tmp + "' '" + part + "' && mv '" + part + "' '" + tmp + "'", 60);
+            CmdResult old = LinkRun("cat '" + tmp + "'", 180);
+            if (old.Ok && old.Output.Length <= data.Length && data.AsSpan(0, old.Output.Length).SequenceEqual(old.Output))
+            {
+                return old.Output.Length;
+            }
+            MustWrite(LinkRun("rm -f '" + tmp + "' && : > '" + tmp + "'", 30), tmp);
+            return 0;
+        }
+
+        private bool SameContent(string path, byte[] data)
+        {
+            CmdResult r = LinkRun("cat '" + path + "'", 180);
+            return r.Ok && r.Output.SequenceEqual(data);
+        }
+
+        private static void MustWrite(CmdResult r, string path)
+        {
+            if (!r.Ok)
+            {
+                throw new StepException(L.T("Scrittura non riuscita: ", "Write failed: ") + path + " " + r.All.Trim());
+            }
+        }
+
+        /// <summary>Run for Put: no exit code (connection gone, no answer in time) is a lost link, not a refused command.</summary>
+        private CmdResult LinkRun(string command, int timeoutSec, byte[]? stdin = null)
+        {
+            CmdResult r;
+            try
+            {
+                r = Run(command, timeoutSec, stdin, true);
+            }
+            catch (Exception ex) when (ex is SshException || ex is System.Net.Sockets.SocketException || ex is IOException
+                || ex is ObjectDisposedException || ex is InvalidOperationException || ex is AggregateException)
+            {
+                throw new LinkLostException(ex.Message);
+            }
+            if (r.TimedOut || r.Exit == null)
+            {
+                throw new LinkLostException(r.TimedOut ? L.T("nessuna risposta", "no answer") : r.Error);
+            }
+            return r;
+        }
+
+        /// <summary>The same connection again (address, password still in memory), only to the same head unit.</summary>
+        private void Reconnect()
+        {
+            Log.Write(L.T("Riprovo per ", "Trying again for ") + ReconnectSeconds + L.T(" secondi: cavo inserito e quadro acceso.", " seconds: cable in, ignition on."));
+            DateTime end = DateTime.Now.AddSeconds(ReconnectSeconds);
+            while (true)
+            {
+                try
+                {
+                    _client.Disconnect();
+                }
+                catch (Exception)
+                {
+                    // already gone
+                }
+                try
+                {
+                    _client.Connect();
+                    Reconnects++;
+                    Log.Write(L.T("Collegamento ripreso.", "Connected again."));
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    if (DateTime.Now > end || ex is SshAuthenticationException)
+                    {
+                        throw new StepException(L.T("Il collegamento con la testata e' caduto e non e' tornato: ", "The connection to the head unit dropped and did not come back: ") + ex.Message.TrimEnd('.', ' ') + "."
+                            + L.T(" Controlla cavo e quadro, collegati di nuovo (se la testata si e' riavviata, prima riapri l'SSH dalla pagina 2) e ripeti l'operazione.",
+                                " Check the cable and the ignition, connect again (if the head unit restarted, open SSH again on page 2 first) and repeat the operation."));
+                    }
+                    System.Threading.Thread.Sleep(3000);
+                }
+            }
         }
 
         /// <summary>Reads a file; null if it cannot be read.</summary>

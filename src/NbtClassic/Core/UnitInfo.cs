@@ -19,10 +19,26 @@ namespace NbtClassic.Core
         public string Raw { get; set; } = "";
 
         /// <summary>
-        /// Software of 2012-2013 (NBT_B, NBT_C, NBT_D): several owners report a dead iDrive controller and silent music
+        /// Year of the software: the two digits after the letter (NBT_A12201I 2012, NBT_B13185A 2013, NBT_K15072A 2015).
+        /// 0 = version not read.
+        /// </summary>
+        public int SoftwareYear
+        {
+            get
+            {
+                Match m = Regex.Match(NbtVersion, "^NBT_[A-Z]([0-9]{2})[0-9]{3}");
+                return m.Success ? 2000 + int.Parse(m.Groups[1].Value) : 0;
+            }
+        }
+
+        /// <summary>
+        /// Software of 2012-2013: several owners report a dead iDrive controller and silent music
         /// (JayJay3071/nbt-android-auto #203, #205, #265, #269; valinet/nbt-aacp discussion 252).
         /// </summary>
-        public bool EarlySoftware => Regex.IsMatch(NbtVersion, "^NBT_[BCD][0-9]");
+        public bool EarlySoftware => SoftwareYear == 2012 || SoftwareYear == 2013;
+
+        /// <summary>Software of 2012 has no source F3 at all: no version of the package can play music there (valinet/nbt-aacp #348).</summary>
+        public bool WithoutF3 => SoftwareYear == 2012;
 
         public string Family
         {

@@ -203,7 +203,10 @@ namespace NbtClassic.Core
 
             // 1. the mark first: until the slot is complete the loader does not start it; a new version proves itself again
             nbt.Must("mkdir -p '" + dir + "' && touch '" + dir + "/" + SlotMark + "' && rm -f '" + dir + "/" + SlotProven + "'", 30);
-            WriteFiles(nbt, rest.Select(f => (f, f.PathIn(target))).ToList());
+            int reconnects = nbt.Reconnects;
+            List<(PayloadFile file, string path)> entries = rest.Select(f => (f, f.PathIn(target))).ToList();
+            WriteFiles(nbt, entries);
+            WriteAgainAfterDrop(nbt, reconnects, entries);
             // files of an older version this package does not have (boot.sh would still start a program it finds)
             var slotNames = new HashSet<string>(rest.Where(f => f.InSlot).Select(f => f.Name));
             foreach (string name in Listing(nbt, dir))
@@ -265,6 +268,20 @@ namespace NbtClassic.Core
                 }
             }
             Log.Write("  " + same + L.T(" file su ", " of ") + entries.Count + L.T(" gia' uguali, non riscritti", " files unchanged, not written again"));
+        }
+
+        /// <summary>
+        /// The connection dropped while the files were written and came back: the head unit may have restarted in between, so
+        /// all of them are checked again (cksum) before the package is declared complete; what is missing is written.
+        /// </summary>
+        private static void WriteAgainAfterDrop(Nbt nbt, int reconnects, List<(PayloadFile file, string path)> entries)
+        {
+            while (nbt.Reconnects != reconnects)
+            {
+                reconnects = nbt.Reconnects;
+                Log.Write(L.T("Il collegamento era caduto: ricontrollo tutti i file sulla testata.", "The connection had dropped: checking all the files on the head unit again."));
+                WriteFiles(nbt, entries);
+            }
         }
 
         /// <summary>

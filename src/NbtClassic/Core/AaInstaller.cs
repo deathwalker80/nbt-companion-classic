@@ -223,10 +223,22 @@ namespace NbtClassic.Core
         /// </summary>
         public bool DecoderActive { get; set; }
 
-        /// <summary>The low-power combination: 30 fps, 800x480, the car's hardware decoder, no background video, no auto-connect.</summary>
+        /// <summary>
+        /// Every version on the head unit (both slots, the one waiting for the restart) can take decoder.30fps. The marker is
+        /// shared by all of them, so one old version is enough for a black screen.
+        /// </summary>
+        public bool Fps30Safe { get; set; } = true;
+
+        /// <summary>decoder.30fps is set and a version on the head unit stops at 30: black screen.</summary>
+        public bool Fps30Breaks
+        {
+            get { return Fps30 && !Fps30Safe; }
+        }
+
+        /// <summary>The low-power combination: 30 fps (where the package can take it), 800x480, the car's hardware decoder, no background video, no auto-connect.</summary>
         public bool LowPower
         {
-            get { return Fps30 && Res800 && !SoftwareDecoder && !BgVideo && (GateOn || !GateKnown); }
+            get { return Fps30 == Fps30Safe && Res800 && !SoftwareDecoder && !BgVideo && (GateOn || !GateKnown); }
         }
 
         public string Summary()
@@ -240,7 +252,8 @@ namespace NbtClassic.Core
                 + ", " + (SoftwareDecoder ? L.T("decoder software", "software decoder") : L.T("decoder hardware", "hardware decoder"))
                 + (BgVideo ? L.T(", video in sottofondo", ", background video") : "")
                 + (GateOn && GateKnown ? L.T(", solo ad apertura pagina", ", open-on-page") : "")
-                + (LowPower ? L.T("  (basso consumo)", "  (low power)") : "");
+                + (LowPower ? L.T("  (basso consumo)", "  (low power)") : "")
+                + (Fps30Breaks ? L.T("  - ATTENZIONE: a 30 fps lo schermo puo' restare nero", "  - WARNING: at 30 fps the screen can stay black") : "");
         }
     }
 
@@ -384,6 +397,7 @@ namespace NbtClassic.Core
                 return;
             }
             nbt.Must("chmod 700 '" + Rt + "'", 30);
+            int reconnects = nbt.Reconnects;
             bool hadDecoder = nbt.Test("test -f '" + Rt + "/nbt_decoder'");
             // the manifest of the plugin goes last: the HMI must never see a half package
             List<PayloadFile> files = pkg.Files.OrderBy(f => f.Target.EndsWith(".manifest", StringComparison.Ordinal) ? 1 : 0).ToList();
@@ -394,6 +408,7 @@ namespace NbtClassic.Core
                 Log.Write("  write " + f.Name.PadRight(46) + " " + f.Data.Length.ToString().PadLeft(8) + " bytes  (" + n + "/" + files.Count + ")");
                 nbt.Put(f.Data, f.Target, f.Mode);
             }
+            WriteAgainAfterDrop(nbt, reconnects, files.Select(f => (f, f.Target)).ToList());
             string dpi = Rt + "/vid.dpi";
             nbt.Must("test -f '" + dpi + "' || echo 100 > '" + dpi + "'", 30);
             nbt.Must("rm -f '" + Rt + "/disabled' '" + Rt + "/boot.guard'", 30);
@@ -571,12 +586,37 @@ namespace NbtClassic.Core
             };
             string boot = ReadBootScript(nbt, ReadSlotState(nbt).selected);
             p.GateKnown = boot.Length == 0 || boot.Contains("$P" + MGate);
+            if (p.Fps30 || p.Res800)
+            {
+                p.Fps30Safe = Fps30Works(nbt);
+            }
             Log.Write("Video Android Auto / CarPlay: " + p.Summary());
             return p;
         }
 
+        /// <summary>No version on the head unit has the decoder that stops at 30 fps.</summary>
+        private static bool Fps30Works(Nbt nbt)
+        {
+            foreach (string dir in new[] { SlotDir('a'), SlotDir('b'), Rt, UpdateDir + "/slot" })
+            {
+                byte[]? decoder = nbt.Cat(dir + "/nbt_decoder");
+                if (decoder != null && AaPackage.StopsAt30Fps(decoder))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        /// <summary>Takes decoder.30fps away, nothing else: back to 60 fps, from the next restart.</summary>
+        public static void RemoveFps30(Nbt nbt)
+        {
+            RequireRt(nbt);
+            SetMarker(nbt, MFps30, false, L.T("60 fps: a 30 il video di questa versione si ferma", "60 fps: at 30 the video of this version stops"));
+        }
+
         /// <summary>
-        /// ID3 / low-power profile: 30 fps, 800x480, the car's hardware decoder, no background video, and the phone
+        /// ID3 / low-power profile: 30 fps (only when every version on the head unit can take it), 800x480, the car's hardware decoder, no background video, and the phone
         /// taken only when the Android Auto / CarPlay page is opened (gate-on, no auto-connect). Only marker files inside
         /// NbtAndroidAutoRT are touched or removed (exactly the files the iDrive menu writes); nothing else is changed.
         /// The settings serve both Android Auto and CarPlay (same decoder/window) and take effect after a restart of the
@@ -585,7 +625,9 @@ namespace NbtClassic.Core
         public static void ApplyLowPower(Nbt nbt)
         {
             RequireRt(nbt);
-            SetMarker(nbt, MFps30, true, L.T("30 fps richiesti al telefono", "phone asked for 30 fps"));
+            bool fps30 = Fps30Works(nbt);
+            SetMarker(nbt, MFps30, fps30, fps30 ? L.T("30 fps richiesti al telefono", "phone asked for 30 fps")
+                : L.T("60 fps: con le versioni prima della 2026.12.28.182 a 30 lo schermo puo' restare nero", "60 fps: with versions before 2026.12.28.182 the screen can stay black at 30"));
             SetMarker(nbt, MRes800, true, L.T("immagine 800x480 (meno carico)", "picture 800x480 (less load)"));
             SetMarker(nbt, MSoftware, false, L.T("decoder hardware dell'auto (il software pesa di piu' su ID3)", "car hardware decoder (software is heavier on ID3)"));
             SetMarker(nbt, MBgVideo, false, L.T("niente video mentre la pagina non e' a schermo", "no video while the page is off screen"));
@@ -656,8 +698,11 @@ namespace NbtClassic.Core
             "SELECT slotid, available, active FROM mediastores WHERE slotid IN (SELECT slotid FROM slots WHERE name = 'OnlineEntertainment')",
         }.Select(q => "LD_LIBRARY_PATH=/lib:/usr/lib /bin/qdbc -dmme \"" + q + "\" 2>&1")) + "; ls -l /mnt/quota/mm/OnlineEntertainment 2>&1";
 
-        /// <summary>save_logs() of nbt_aa_installer.py, plus this app's log. Only reads on the head unit.</summary>
-        public static string SaveLogs(Nbt nbt)
+        /// <summary>
+        /// save_logs() of nbt_aa_installer.py, plus this app's log. Only reads on the head unit. Two zips with the same files:
+        /// the complete one, and one without personal data for a public report.
+        /// </summary>
+        public static (string Complete, string Public) SaveLogs(Nbt nbt)
         {
             var sources = new List<string>();
             foreach (string dir in new[] { Rt + "/logs", Rt + "/logs.prev", Rt + "/snapshots" })
@@ -680,41 +725,57 @@ namespace NbtClassic.Core
                 RequestFile, UpdateDir + "/slot/version", SrmConfig, "/fs/ram3/nbt-aa-srm", "/dev/shmem/nbt-aa-srm-hook.log",
             });
             sources.AddRange(NewestSessionLogs(nbt));
-            string target = Path.Combine(AppPaths.Diagnostics, "nbt-classic-logs-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".zip");
+            var files = new List<(string Name, byte[] Data)>();
             int count = 0;
-            using (var fs = new FileStream(target, FileMode.CreateNew))
-            using (var zip = new ZipArchive(fs, ZipArchiveMode.Create))
+            UnitInfo u = UnitInfo.Read(nbt);
+            files.Add(("versions.txt", Encoding.UTF8.GetBytes("NBT version: " + u.NbtVersion + "\nHMI version: " + u.HmiVersion + "\nNBT clock:   " + u.Clock + "\n\n" + u.Raw)));
+            foreach (string path in sources)
             {
-                UnitInfo u = UnitInfo.Read(nbt);
-                Add(zip, "versions.txt", Encoding.UTF8.GetBytes("NBT version: " + u.NbtVersion + "\nHMI version: " + u.HmiVersion + "\nNBT clock:   " + u.Clock + "\n\n" + u.Raw));
-                foreach (string path in sources)
+                if (!System.Text.RegularExpressions.Regex.IsMatch(path, @"^/[A-Za-z0-9_./:-]+$"))
                 {
-                    if (!System.Text.RegularExpressions.Regex.IsMatch(path, @"^/[A-Za-z0-9_./:-]+$"))
-                    {
-                        Log.Write(L.T("  saltato (nome non ammesso): ", "  skipped (name not allowed): ") + path);
-                        continue;
-                    }
-                    CmdResult c = nbt.Run("cat '" + path + "'", 120, null, true);
-                    if (c.Ok)
-                    {
-                        Add(zip, path.TrimStart('/'), c.Output);
-                        count++;
-                    }
+                    Log.Write(L.T("  saltato (nome non ammesso): ", "  skipped (name not allowed): ") + path);
+                    continue;
                 }
-                CmdResult ov = nbt.Run("uname -a; ls -l '" + Rt + "' '" + SlotDir('a') + "' '" + SlotDir('b') + "' '" + Plugin + "'; pidin 2>&1 | grep -e native_service -e nbt_ -e NmeCmdLine", 60, null, true);
-                Add(zip, "overview.txt", ov.Output);
-                CmdResult knob = nbt.Run("tail -4000 '" + NativeDir + "/knob.log'", 60, null, true);
-                if (knob.Ok && knob.Output.Length > 0)
+                CmdResult c = nbt.Run("cat '" + path + "'", 120, null, true);
+                if (c.Ok)
                 {
-                    Add(zip, NativeDir.TrimStart('/') + "/knob.log", knob.Output);
+                    files.Add((path.TrimStart('/'), c.Output));
                     count++;
                 }
-                Add(zip, "slog.txt", nbt.Run("sloginfo 2>/dev/null | tail -3000", 60, null, true).Output);
-                Add(zip, "media.txt", nbt.Run(MediaQueries, 30, null, true).Output);
-                Add(zip, "nbt-companion-classic.log", File.ReadAllBytes(Log.FilePath));
             }
-            Log.Write(count + L.T(" file della testata salvati: ", " files of the head unit saved: ") + target);
-            return target;
+            CmdResult ov = nbt.Run("uname -a; ls -l '" + Rt + "' '" + SlotDir('a') + "' '" + SlotDir('b') + "' '" + Plugin + "'; pidin 2>&1 | grep -e native_service -e nbt_ -e NmeCmdLine", 60, null, true);
+            files.Add(("overview.txt", ov.Output));
+            // CPU time per thread and BMW's CPU budgets, as save_logs() since 2026.12.26: for units that are slow or restart (#408)
+            files.Add(("cpu.txt", nbt.Run("date; pidin ttimes 2>&1; aps show -v 2>&1", 60, null, true).Output));
+            CmdResult knob = nbt.Run("tail -4000 '" + NativeDir + "/knob.log'", 60, null, true);
+            if (knob.Ok && knob.Output.Length > 0)
+            {
+                files.Add((NativeDir.TrimStart('/') + "/knob.log", knob.Output));
+                count++;
+            }
+            files.Add(("slog.txt", nbt.Run("sloginfo 2>/dev/null | tail -3000", 60, null, true).Output));
+            files.Add(("media.txt", nbt.Run(MediaQueries, 30, null, true).Output));
+            files.Add(("nbt-companion-classic.log", File.ReadAllBytes(Log.FilePath)));
+
+            string name = Path.Combine(AppPaths.Diagnostics, "nbt-classic-logs-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+            string complete = name + "-complete.zip";
+            string cleaned = name + "-public.zip";
+            WriteZip(complete, files);
+            var privacy = new Privacy();
+            WriteZip(cleaned, privacy.Clean(files));
+            Log.Write(count + L.T(" file della testata salvati: ", " files of the head unit saved: ") + complete);
+            Log.Write(L.T("Copia senza dati personali: ", "Copy without personal data: ") + cleaned + L.T(" (valori tolti: ", " (values removed: ") + privacy.Places + L.T(", elenco in privacy.txt)", ", list in privacy.txt)"));
+            return (complete, cleaned);
+        }
+
+        private static void WriteZip(string path, IEnumerable<(string Name, byte[] Data)> files)
+        {
+            using var fs = new FileStream(path, FileMode.CreateNew);
+            using var zip = new ZipArchive(fs, ZipArchiveMode.Create);
+            foreach ((string name, byte[] data) in files)
+            {
+                Add(zip, name, data);
+            }
         }
 
         private static void Add(ZipArchive zip, string name, byte[] data)

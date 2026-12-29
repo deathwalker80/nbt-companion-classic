@@ -16,6 +16,9 @@ namespace NbtClassic.Core
         public const string Repo = "mmsa-tech/nbt-tool";
         public const string Page = "https://github.com/" + Repo;
 
+        /// <summary>The only bootloader (BTLD) of the original NBT the unlock is made for.</summary>
+        public const string Bootloader = "00001275";
+
         private static readonly Regex ExeName = new Regex(@"^NBT_Tool_\d+(\.\d+)*\.exe$");
 
         /// <summary>The newest release with the exe: path on this PC, downloaded only when it is not there yet.</summary>
