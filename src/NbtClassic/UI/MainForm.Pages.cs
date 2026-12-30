@@ -740,8 +740,10 @@ namespace NbtClassic.UI
             string now = _installed != null ? _installed.Summary() : L.T("non letto", "not read");
             string old = _unit != null ? EarlyWarning(_unit, rel.Tag.TrimStart('v')) : "";
             if (!Confirm(old + L.T("Installo ", "Install ") + rel.Tag + (rel.Prerelease ? " (pre-release)" : "") + L.T(" sulla testata?\n\nOra: ", " on the head unit?\n\nNow: ") + now
-                + L.T("\n\nREMOTE_HMI deve essere codificato. Se lo e' gia', non toccare TERMINAL_UI con BimmerCode: su piu' auto ha rovinato la codifica, e il pacchetto ha funzionato anche senza.",
-                    "\n\nREMOTE_HMI has to be coded. If it already is, leave TERMINAL_UI alone in BimmerCode: on several cars it damaged the coding, and the package has worked without it.")
+                + L.T("\n\nREMOTE_HMI deve essere codificato. TERMINAL_UI invece va lasciato com'e', anche se REMOTE_HMI e' ancora da codificare: non serve, e attivarlo ha lasciato lo schermo nero su piu' auto finche' non e' stata rimessa la vecchia codifica. "
+                        + "Un proprietario, dopo averlo attivato con BimmerCode, e' rimasto con la testata ferma in modalita' flash: schermo nero, E-Sys e ISTA non si collegavano. A lui e' bastato \"Restore\" in BimmerCode.",
+                    "\n\nREMOTE_HMI has to be coded. Leave TERMINAL_UI as it is, even if REMOTE_HMI still has to be coded: it is not needed, and switching it on left the screen black on several cars until the old coding was put back. "
+                        + "One owner, after switching it on with BimmerCode, was left with the head unit stuck in flash mode: black screen, E-Sys and ISTA could not connect. For that owner \"Restore\" in BimmerCode was enough.")
                 + L.T("\n\nSoftware di terzi (" + rel.Repo + "). Scrive solo nelle cartelle del pacchetto; si toglie con \"Rimuovi\".",
                     "\n\nThird-party software (" + rel.Repo + "). It writes only in the package folders; \"Uninstall\" removes it.")))
             {
