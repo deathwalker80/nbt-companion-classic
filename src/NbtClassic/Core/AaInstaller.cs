@@ -688,6 +688,9 @@ namespace NbtClassic.Core
             Log.Write("  " + (present ? "+ " : "- ") + name.TrimStart('/') + "   " + why);
         }
 
+        /// <summary>Where the watchdog leaves its reports; they survive a restart.</summary>
+        private static readonly string[] DumpDirs = { "/var/dump", "/var/dump/save" };
+
         /// <summary>
         /// BMW's media database, SELECT only, as in save_logs() of valinet's installer: it shows whether the car has the
         /// OnlineEntertainment slot that the music sources F3 and F6 need (ERROR 42, valinet/nbt-aacp #348).
@@ -699,22 +702,106 @@ namespace NbtClassic.Core
         }.Select(q => "LD_LIBRARY_PATH=/lib:/usr/lib /bin/qdbc -dmme \"" + q + "\" 2>&1")) + "; ls -l /mnt/quota/mm/OnlineEntertainment 2>&1";
 
         /// <summary>
-        /// save_logs() of nbt_aa_installer.py, plus this app's log. Only reads on the head unit. Two zips with the same files:
-        /// the complete one, and one without personal data for a public report.
+        /// save_logs() of nbt_aa_installer.py (as of 2026.12.29.204), plus switch.log and this app's log. Only reads on the head
+        /// unit. Two zips with the same files: the complete one, and one without personal data for a public report.
+        /// The files asked for most come first, and each is on the PC's disk as soon as it is read: a connection that drops, or a
+        /// PC that switches off, leaves what was collected. Missing: what could not be read any more, 0 = all of it.
         /// </summary>
-        public static (string Complete, string Public) SaveLogs(Nbt nbt)
+        public static (string Complete, string Public, int Missing) SaveLogs(Nbt nbt)
         {
-            var sources = new List<string>();
-            foreach (string dir in new[] { Rt + "/logs", Rt + "/logs.prev", Rt + "/snapshots" })
+            string name = Path.Combine(AppPaths.Diagnostics, "nbt-classic-logs-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+            string folder = name + "-in-progress";
+            var files = new List<(string Name, byte[] Data)>();
+            var missing = new List<string>();
+            int count = 0;
+            bool lost = false;
+
+            void Keep(string entry, byte[] data)
             {
-                CmdResult ls = nbt.Run("ls '" + dir + "'", 30, null, true);
-                if (ls.Ok)
+                files.Add((entry, data));
+                string path = Path.Combine(folder, entry.Replace(':', '_').Replace('/', Path.DirectorySeparatorChar));
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllBytes(path, data);
+            }
+
+            CmdResult? Ask(string command, int timeoutSec)
+            {
+                CmdResult? r = lost ? null : nbt.TryRun(command, timeoutSec);
+                if (r == null && !lost)
                 {
-                    sources.AddRange(ls.Text.Split(new[] { '\n', '\r', ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries).Select(x => dir + "/" + x));
+                    lost = true;
+                    Log.Write(L.T("Collegamento caduto durante il salvataggio: tengo i file raccolti finora.", "Connection dropped while saving: the files collected so far are kept."));
+                }
+                return r;
+            }
+
+            void Report(string entry, string command, int timeoutSec)
+            {
+                CmdResult? r = Ask(command, timeoutSec);
+                if (r == null || r.TimedOut)
+                {
+                    missing.Add(entry);
+                    return;
+                }
+                Keep(entry, r.Output);
+            }
+
+            void Files(IEnumerable<string> paths)
+            {
+                foreach (string path in paths)
+                {
+                    if (!System.Text.RegularExpressions.Regex.IsMatch(path, @"^/[A-Za-z0-9_./:-]+$"))
+                    {
+                        Log.Write(L.T("  saltato (nome non ammesso): ", "  skipped (name not allowed): ") + path);
+                        continue;
+                    }
+                    CmdResult? c = Ask("cat '" + path + "'", 120);
+                    if (c == null || c.TimedOut)
+                    {
+                        missing.Add(path.TrimStart('/'));
+                    }
+                    else if (c.Ok)
+                    {
+                        Keep(path.TrimStart('/'), c.Output);
+                        count++;
+                    }
                 }
             }
-            sources.AddRange(new[]
+
+            List<string> Names(string dir)
             {
+                CmdResult? r = Ask("ls '" + dir + "'", 30);
+                if (r == null || r.TimedOut)
+                {
+                    missing.Add(dir.TrimStart('/') + "/*");
+                    return new List<string>();
+                }
+                return !r.Ok ? new List<string>()
+                    : r.Text.Split(new[] { '\n', '\r', ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries).Where(n => n != "." && n != ".." && !n.Contains('/')).ToList();
+            }
+
+            UnitInfo u = UnitInfo.Read(nbt);
+            Keep("versions.txt", Encoding.UTF8.GetBytes("NBT version: " + u.NbtVersion + "\nHMI version: " + u.HmiVersion + "\nNBT clock:   " + u.Clock + "\n\n" + u.Raw));
+            Report("media.txt", MediaQueries, 30);
+            Report("slog.txt", "sloginfo 2>/dev/null | tail -3000", 60);
+            Report("overview.txt", "uname -a; ls -l '" + Rt + "' '" + SlotDir('a') + "' '" + SlotDir('b') + "' '" + Plugin + "' " + string.Join(" ", DumpDirs)
+                + "; pidin 2>&1 | grep -e native_service -e nbt_ -e NmeCmdLine", 60);
+            // CPU time per thread and BMW's CPU budgets, as save_logs() since 2026.12.26: for units that are slow or restart (#408)
+            Report("cpu.txt", "date; pidin ttimes 2>&1; aps show -v 2>&1", 60);
+            CmdResult? knob = Ask("tail -4000 '" + NativeDir + "/knob.log'", 60);
+            if (knob == null || knob.TimedOut)
+            {
+                missing.Add(NativeDir.TrimStart('/') + "/knob.log");
+            }
+            else if (knob.Ok && knob.Output.Length > 0)
+            {
+                Keep(NativeDir.TrimStart('/') + "/knob.log", knob.Output);
+                count++;
+            }
+            Files(new[]
+            {
+                // why an Android phone did not switch to Android Auto (valinet asks for it, #408)
+                NativeDir + "/switch.log",
                 "/fs/ram3/nbt-aa-plugin.log", "/fs/ram3/nbt-aa-boot.log", "/fs/ram3/nbt-aa-state", "/fs/ram3/nbt-cluster.log",
                 "/fs/ram3/nbt-aa-native/iap.log", "/fs/ram3/nbt-aa-native/btipod.log", "/fs/ram3/nbt-aa-native/sound.log", Rt + "/iap.off",
                 "/fs/ram3/nbt-aa-native/decoder.notes", "/fs/ram3/nbt-reboot.log", Rt + "/gateway", Rt + "/VERSION", Rt + "/vid.dpi",
@@ -724,58 +811,64 @@ namespace NbtClassic.Core
                 NativeDir + "/wifi.log", NativeDir + "/wifi.log.1", NativeDir + "/iapgate.log", NativeDir + "/btlink.log", "/fs/ram3/nbt-keygen.log",
                 RequestFile, UpdateDir + "/slot/version", SrmConfig, "/fs/ram3/nbt-aa-srm", "/dev/shmem/nbt-aa-srm-hook.log",
             });
-            sources.AddRange(NewestSessionLogs(nbt));
-            var files = new List<(string Name, byte[] Data)>();
-            int count = 0;
-            UnitInfo u = UnitInfo.Read(nbt);
-            files.Add(("versions.txt", Encoding.UTF8.GetBytes("NBT version: " + u.NbtVersion + "\nHMI version: " + u.HmiVersion + "\nNBT clock:   " + u.Clock + "\n\n" + u.Raw)));
-            foreach (string path in sources)
+            // what a restart leaves on flash: the watchdog's reports (wd_err_*.log, CPU use and every thread)
+            foreach (string dir in DumpDirs)
             {
-                if (!System.Text.RegularExpressions.Regex.IsMatch(path, @"^/[A-Za-z0-9_./:-]+$"))
+                Files(Names(dir).Where(n => n.EndsWith(".log", StringComparison.Ordinal)).Select(n => dir + "/" + n));
+            }
+            // the newest graphics freeze: first and last snapshot
+            string? freeze = Names(Rt).Where(n => n.StartsWith("freeze-", StringComparison.Ordinal)).OrderBy(n => n, StringComparer.Ordinal).LastOrDefault();
+            if (freeze != null)
+            {
+                List<string> snaps = Names(Rt + "/" + freeze).OrderBy(n => n, StringComparer.Ordinal).ToList();
+                foreach (string snap in snaps.Take(1).Concat(snaps.Skip(1).TakeLast(1)))
                 {
-                    Log.Write(L.T("  saltato (nome non ammesso): ", "  skipped (name not allowed): ") + path);
-                    continue;
-                }
-                CmdResult c = nbt.Run("cat '" + path + "'", 120, null, true);
-                if (c.Ok)
-                {
-                    files.Add((path.TrimStart('/'), c.Output));
-                    count++;
+                    string dir = Rt + "/" + freeze + "/" + snap;
+                    Files(Names(dir).Select(n => dir + "/" + n));
                 }
             }
-            CmdResult ov = nbt.Run("uname -a; ls -l '" + Rt + "' '" + SlotDir('a') + "' '" + SlotDir('b') + "' '" + Plugin + "'; pidin 2>&1 | grep -e native_service -e nbt_ -e NmeCmdLine", 60, null, true);
-            files.Add(("overview.txt", ov.Output));
-            // CPU time per thread and BMW's CPU budgets, as save_logs() since 2026.12.26: for units that are slow or restart (#408)
-            files.Add(("cpu.txt", nbt.Run("date; pidin ttimes 2>&1; aps show -v 2>&1", 60, null, true).Output));
-            CmdResult knob = nbt.Run("tail -4000 '" + NativeDir + "/knob.log'", 60, null, true);
-            if (knob.Ok && knob.Output.Length > 0)
+            Files(SessionLogs(Names(NativeDir)).Select(n => NativeDir + "/" + n));
+            foreach (string dir in new[] { Rt + "/logs", Rt + "/logs.prev", Rt + "/snapshots" })
             {
-                files.Add((NativeDir.TrimStart('/') + "/knob.log", knob.Output));
-                count++;
+                Files(Names(dir).Select(n => dir + "/" + n));
             }
-            files.Add(("slog.txt", nbt.Run("sloginfo 2>/dev/null | tail -3000", 60, null, true).Output));
-            files.Add(("media.txt", nbt.Run(MediaQueries, 30, null, true).Output));
-            files.Add(("nbt-companion-classic.log", File.ReadAllBytes(Log.FilePath)));
 
-            string name = Path.Combine(AppPaths.Diagnostics, "nbt-classic-logs-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
-            string complete = name + "-complete.zip";
-            string cleaned = name + "-public.zip";
+            if (missing.Count > 0)
+            {
+                Keep("missing.txt", Encoding.UTF8.GetBytes((lost ? "The connection to the head unit dropped while saving." : "The head unit did not answer in time for some files.")
+                    + " Not in this zip:\n" + string.Join("\n", missing) + "\n"));
+            }
+            Keep("nbt-companion-classic.log", File.ReadAllBytes(Log.FilePath));
+
+            string part = missing.Count > 0 ? "-partial" : "";
+            string complete = name + part + "-complete.zip";
+            string cleaned = name + part + "-public.zip";
             WriteZip(complete, files);
             var privacy = new Privacy();
             WriteZip(cleaned, privacy.Clean(files));
+            Directory.Delete(folder, true);
             Log.Write(count + L.T(" file della testata salvati: ", " files of the head unit saved: ") + complete);
             Log.Write(L.T("Copia senza dati personali: ", "Copy without personal data: ") + cleaned + L.T(" (valori tolti: ", " (values removed: ") + privacy.Places + L.T(", elenco in privacy.txt)", ", list in privacy.txt)"));
-            return (complete, cleaned);
+            if (missing.Count > 0)
+            {
+                Log.Write(L.T("Diagnostica PARZIALE, elenco di quello che manca in missing.txt: ", "PARTIAL diagnostics, what is missing is listed in missing.txt: ") + missing.Count);
+            }
+            return (complete, cleaned, missing.Count);
         }
 
         private static void WriteZip(string path, IEnumerable<(string Name, byte[] Data)> files)
         {
-            using var fs = new FileStream(path, FileMode.CreateNew);
-            using var zip = new ZipArchive(fs, ZipArchiveMode.Create);
-            foreach ((string name, byte[] data) in files)
+            // under another name until it is complete
+            string part = path + ".part";
+            using (var fs = new FileStream(part, FileMode.Create))
+            using (var zip = new ZipArchive(fs, ZipArchiveMode.Create))
             {
-                Add(zip, name, data);
+                foreach ((string name, byte[] data) in files)
+                {
+                    Add(zip, name, data);
+                }
             }
+            File.Move(part, path);
         }
 
         private static void Add(ZipArchive zip, string name, byte[] data)

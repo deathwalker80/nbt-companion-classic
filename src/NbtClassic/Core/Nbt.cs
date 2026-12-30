@@ -370,6 +370,30 @@ namespace NbtClassic.Core
             return r;
         }
 
+        /// <summary>
+        /// Run for reading many files: null = the connection is gone. A single command without an answer in time comes back as
+        /// TimedOut when the head unit still answers the next one.
+        /// </summary>
+        public CmdResult? TryRun(string command, int timeoutSec)
+        {
+            try
+            {
+                return LinkRun(command, timeoutSec);
+            }
+            catch (LinkLostException)
+            {
+                try
+                {
+                    LinkRun("true", 10);
+                    return new CmdResult { TimedOut = true };
+                }
+                catch (LinkLostException)
+                {
+                    return null;
+                }
+            }
+        }
+
         /// <summary>The same connection again (address, password still in memory), only to the same head unit.</summary>
         private void Reconnect()
         {

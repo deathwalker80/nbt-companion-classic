@@ -263,7 +263,7 @@ namespace NbtClassic.UI
                 "4. Con la chiavetta inserita l'SSH risponde sulla porta 31: l'app si collega da sola (stessa password).\n" +
                 "5. \"Rendi SSH permanente\": in sysetshell connect / login Diagnose / setk SYS_DEBUG=0x01 / store / exit. Ogni riga parte solo dopo il prompt syset:>; a qualsiasi risposta anomala si ferma prima di store.\n" +
                 "6. Togli la chiavetta, scollega i cavi, chiudi l'auto e lasciala andare a riposo. Alla riaccensione l'SSH risponde sulla porta 22.\n" +
-                "Chiusura dell'SSH: NON disponibile (per l'NBT originale non c'e' una procedura documentata). Si fa tutto a tuo rischio: la modifica cambia la configurazione della testata.\n" +
+                "Chiusura dell'SSH: questa app non la fa. L'installer ufficiale di valinet, dalla 2026.12.29.203, ha il pulsante \"Close SSH\" via cavo ENET: rimette lo stato salvato quando l'SSH e' stato aperto con lui, altrimenti lo stato bloccato di fabbrica. Con questa app non provato. Si fa tutto a tuo rischio: la modifica cambia la configurazione della testata.\n" +
                 "Servizi BMW online fermi dopo lo sblocco (My BMW, chiusura remota, BMW Online, ora automatica): il file della chiavetta resta sulla testata (" + SshUnlock.SrmCfg + ") e a ogni avvio spegne il filtro di rete da cui passano. " +
                 "\"Ripara servizi online\" lo sposta in " + SshUnlock.SrmCfgOff + " (solo collegati sulla porta 22, perche' la porta 31 sparisce); vale dal prossimo avvio della testata. \"Annulla riparazione\" lo rimette. " +
                 "Fonte: JayJay3071/nbt-android-auto issue #195 (provato da due utenti su F11 NBT_O16255A); stessa riparazione di NBT CarPlay 1.1.0. Non provata in auto con questa app.",
@@ -278,7 +278,7 @@ namespace NbtClassic.UI
                 "4. While the stick is in, SSH answers on port 31: the app connects by itself (same password).\n" +
                 "5. \"Make SSH permanent\": in sysetshell connect / login Diagnose / setk SYS_DEBUG=0x01 / store / exit. Each line is sent only after the syset:> prompt; on any unexpected answer it stops before store.\n" +
                 "6. Remove the stick, unplug the cables, lock the car and let it go to sleep. When it wakes up SSH answers on port 22.\n" +
-                "Closing SSH: NOT available (there is no documented procedure for the original NBT). Everything at your own risk: the change alters the head unit's configuration.\n" +
+                "Closing SSH: this app does not do it. valinet's official installer has a \"Close SSH\" button over ENET since 2026.12.29.203: it restores the state saved when SSH was opened with it, otherwise the locked factory state. Not tried with this app. Everything at your own risk: the change alters the head unit's configuration.\n" +
                 "BMW online services stopped after the unlock (My BMW, remote lock, BMW Online, automatic clock): the stick's file stays on the head unit (" + SshUnlock.SrmCfg + ") and at every start turns off the network filter they run through. " +
                 "\"Fix online services\" moves it to " + SshUnlock.SrmCfgOff + " (only connected on port 22, because port 31 goes away); it applies from the next start of the head unit. \"Undo fix\" puts it back. " +
                 "Source: JayJay3071/nbt-android-auto issue #195 (tried by two users on F11 NBT_O16255A); same fix as NBT CarPlay 1.1.0. Not tried in a car with this app.").Replace("\n", "\r\n");
@@ -551,9 +551,9 @@ namespace NbtClassic.UI
             Control content = Grid((_lInstalled, 0), (_cPre, 0), (_relList, 45), (_relNotes, 55), (gw, 0));
             return Page(L.T("Terze parti", "Third party"), Theme.Warn, "Android Auto / CarPlay",
                 L.T("Due progetti per l'NBT originale. valinet/nbt-aacp: quello che va avanti, col cavo o senza (chiavetta Wi-Fi o Wi-Fi dell'auto), consigliata l'ultima \"release\". JayJay3071/nbt-android-auto: solo cavo, fermo alla 2026.12.14; su alcune auto le telecamere laterali o dall'alto riavviano la testata. "
-                        + "valinet si installa sopra JayJay3071 senza rimuovere niente. L'app scarica lo zip da GitHub, controlla ogni file (SHA-256) e lo installa con la stessa procedura dell'installer ufficiale. Serve un riavvio della testata. La voce di menu richiede la codifica REMOTE_HMI = aktiv in HU_NBT.",
+                        + "valinet si installa sopra JayJay3071 senza rimuovere niente. L'app scarica lo zip da GitHub, controlla ogni file (SHA-256) e lo installa con la stessa procedura dell'installer ufficiale. Serve un riavvio della testata. La voce di menu richiede la codifica REMOTE_HMI = aktiv in HU_NBT. NBT senza navigatore con schermo piccolo da 6.5\": nessuno ha ancora confermato che funzioni, meglio aspettare.",
                     "Two projects for the original NBT. valinet/nbt-aacp: the one that moves on, with or without the cable (Wi-Fi stick or the car's own Wi-Fi), the latest \"release\" is recommended. JayJay3071/nbt-android-auto: cable only, still at 2026.12.14; on some cars the side or top view cameras restart the head unit. "
-                        + "valinet goes on top of JayJay3071 without removing anything. The app downloads the zip from GitHub, checks every file (SHA-256) and installs it with the same procedure as the official installer. A restart of the head unit is needed. The menu entry needs the coding REMOTE_HMI = aktiv in HU_NBT."),
+                        + "valinet goes on top of JayJay3071 without removing anything. The app downloads the zip from GitHub, checks every file (SHA-256) and installs it with the same procedure as the official installer. A restart of the head unit is needed. The menu entry needs the coding REMOTE_HMI = aktiv in HU_NBT. NBT without navigation, with the small 6.5\" screen: nobody has confirmed yet that it works, better wait."),
                 content,
                 Act(L.T("Aggiorna elenco", "Refresh list"), () => RunTask(L.T("Elenco delle release", "Release list"), LoadReleases, false)),
                 Act(L.T("Installa / aggiorna", "Install / update"), DoInstall, true),
@@ -1230,8 +1230,8 @@ namespace NbtClassic.UI
             _lDiag = Theme.Label(L.T("Nessun file salvato in questa sessione.", "No file saved in this session."), Theme.Body, Theme.Dim);
             _lDiag.MaximumSize = new Size(880, 0);
             var what = Note(L.T(
-                "Due zip con gli stessi file: \"complete\" con tutto, da mandare in privato, e \"public\" senza telaio, numeri di telefono, nomi, vie, reti Wi-Fi e posizioni, da allegare in pubblico (toglie solo i tipi noti, elencati in privacy.txt: dagli un'occhiata prima di pubblicarlo). Contengono: versioni e orologio della testata (versions.txt), i log del pacchetto (logs, logs.prev, snapshots di NbtAndroidAutoRT), i log in /fs/ram3, gateway, versioni dei due slot, vid.dpi, sessions.log, il log di sistema, le tabelle multimediali dell'auto (media.txt: servono agli autori per la musica muta), un riepilogo (uname, cartelle, processi) e il log completo di questa app. Sulla testata legge soltanto.",
-                "Two zips with the same files: \"complete\" with everything, to send privately, and \"public\" without VIN, telephone numbers, names, streets, Wi-Fi networks and positions, to attach in public (only known kinds are removed, listed in privacy.txt: look through it before posting). They hold: versions and clock of the head unit (versions.txt), the package logs (logs, logs.prev, snapshots of NbtAndroidAutoRT), the logs in /fs/ram3, gateway, versions of the two slots, vid.dpi, sessions.log, the system log, the car's media tables (media.txt: the authors need them for silent music), an overview (uname, folders, processes) and the complete log of this app. It only reads on the head unit."));
+                "Due zip con gli stessi file: \"complete\" con tutto, da mandare in privato, e \"public\" senza telaio, numeri di telefono, nomi, vie, reti Wi-Fi e posizioni, da allegare in pubblico (toglie solo i tipi noti, elencati in privacy.txt: dagli un'occhiata prima di pubblicarlo). Contengono: versioni e orologio della testata (versions.txt), i log del pacchetto (logs, logs.prev, snapshots di NbtAndroidAutoRT), i log in /fs/ram3 (tutte le sessioni dall'accensione, switch.log), i rapporti di blocco e riavvio della testata (/var/dump), l'ultimo blocco grafico, l'uso della CPU (cpu.txt), gateway, versioni dei due slot, vid.dpi, sessions.log, il log di sistema, le tabelle multimediali dell'auto (media.txt: servono agli autori per la musica muta), un riepilogo (uname, cartelle, processi) e il log completo di questa app. Se il collegamento cade restano i file raccolti fino a quel momento. Sulla testata legge soltanto.",
+                "Two zips with the same files: \"complete\" with everything, to send privately, and \"public\" without VIN, telephone numbers, names, streets, Wi-Fi networks and positions, to attach in public (only known kinds are removed, listed in privacy.txt: look through it before posting). They hold: versions and clock of the head unit (versions.txt), the package logs (logs, logs.prev, snapshots of NbtAndroidAutoRT), the logs in /fs/ram3 (every session since the start, switch.log), the head unit's crash and restart reports (/var/dump), the last graphics freeze, the CPU use (cpu.txt), gateway, versions of the two slots, vid.dpi, sessions.log, the system log, the car's media tables (media.txt: the authors need them for silent music), an overview (uname, folders, processes) and the complete log of this app. If the connection drops, the files collected until then are kept. It only reads on the head unit."));
             _cbEmergency = Theme.Combo();
             _cbEmergency.Width = 260;
             var refresh = Theme.Button(L.T("Aggiorna", "Refresh"));
@@ -1253,8 +1253,18 @@ namespace NbtClassic.UI
                 content,
                 Act(L.T("Salva diagnostica", "Save diagnostics"), () => RunTask(L.T("Diagnostica", "Diagnostics"), () =>
                 {
-                    (string complete, string cleaned) = AaInstaller.SaveLogs(_nbt!);
-                    Ui(() => _lDiag.Text = L.T("Completo: ", "Complete: ") + complete + "\r\n" + L.T("Da pubblicare: ", "To post: ") + cleaned);
+                    (string complete, string cleaned, int missing) = AaInstaller.SaveLogs(_nbt!);
+                    Ui(() => _lDiag.Text = (missing > 0 ? L.T("PARZIALE (vedi missing.txt). ", "PARTIAL (see missing.txt). ") : "")
+                        + L.T("Completo: ", "Complete: ") + complete + "\r\n" + L.T("Da pubblicare: ", "To post: ") + cleaned);
+                    if (missing > 0)
+                    {
+                        Ui(() =>
+                        {
+                            Warn(L.T("Diagnostica salvata solo in parte: mancano " + missing + " voci, elencate in missing.txt dentro gli zip. I file raccolti si possono gia' mandare. Per averli tutti controlla cavo e quadro acceso, collegati di nuovo e ripeti, prima di riavviare la testata: molti log stanno in memoria e il riavvio li cancella.",
+                                "Diagnostics saved only in part: " + missing + " entries are missing, listed in missing.txt inside the zips. The files collected can already be sent. To get them all check the cable and the ignition, connect again and repeat, before restarting the head unit: many logs are in memory and a restart deletes them."));
+                            return true;
+                        });
+                    }
                 }), true),
                 Act(L.T("Apri cartella", "Open folder"), () => OpenFolder(AppPaths.Diagnostics)));
         }

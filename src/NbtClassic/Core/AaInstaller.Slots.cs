@@ -494,18 +494,14 @@ namespace NbtClassic.Core
 
         // ------------------------------------------------------------------ logs
 
-        /// <summary>The two newest session logs of each program (kind-number.log) still in RAM.</summary>
-        private static IEnumerable<string> NewestSessionLogs(Nbt nbt)
+        /// <summary>
+        /// Every session log since the head unit started (kind-number.log) still in RAM, newest first: the session that dropped
+        /// is often not one of the last two.
+        /// </summary>
+        private static IEnumerable<string> SessionLogs(IEnumerable<string> names)
         {
-            List<string> names = Listing(nbt, NativeDir);
-            foreach (string kind in new[] { "carplay", "nbt_decoder", "capture" })
-            {
-                foreach (string n in names.Select(x => (name: x, m: Regex.Match(x, "^" + kind + @"-(\d{1,9})\.log$")))
-                    .Where(x => x.m.Success).OrderByDescending(x => int.Parse(x.m.Groups[1].Value)).Take(2).Select(x => x.name))
-                {
-                    yield return NativeDir + "/" + n;
-                }
-            }
+            return names.Select(x => (name: x, m: Regex.Match(x, @"^(carplay|nbt_decoder|capture)-(\d{1,9})\.log$"))).Where(x => x.m.Success)
+                .OrderByDescending(x => int.Parse(x.m.Groups[2].Value)).ThenBy(x => x.name, StringComparer.Ordinal).Select(x => x.name);
         }
     }
 }
