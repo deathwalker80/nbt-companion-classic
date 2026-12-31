@@ -81,6 +81,15 @@ namespace NbtClassic.Core
         /// <summary>First release of valinet whose install steps this app reproduces.</summary>
         public const string OldestValinet = "2026.12.24";
 
+        /// <summary>
+        /// 2026.12.30.210: in an X3 F25 the video decoder crashed for lack of video memory and the head unit restarted; fixed in
+        /// 2026.12.31.215 (valinet/nbt-aacp discussion 537).
+        /// </summary>
+        public static bool RestartRisk(string version)
+        {
+            return version.StartsWith("2026.12.30.210", StringComparison.Ordinal);
+        }
+
         public static bool TooOld(string version)
         {
             return CompareVersions(version.TrimStart('v'), OldestVersion) < 0;
@@ -94,11 +103,13 @@ namespace NbtClassic.Core
 
         /// <summary>
         /// SHA-256 of the nbt_aa_installer.py versions whose procedure this app reproduces (read on 30/11, 22/12, 26/12,
-        /// 29/12 and 30/12/2026; the app does the steps that belong to the layout of the package: one folder, or two slots).
+        /// 29/12, 30/12 and 31/12/2026; the app does the steps that belong to the layout of the package: one folder, or two slots).
         /// A release with another installer is used only after the user approves it.
         /// </summary>
         public static readonly Dictionary<string, string> KnownInstallers = new Dictionary<string, string>
         {
+            { "3ddd2abb2ede04bd76358af1518709c021065947c5b6cf2718edcf70775e8d8c", "valinet 2026.12.31.215" },
+            { "abaafc83474061b3d4961a6f9db653f9337bfd4096c91be3da3956b202862b62", "valinet 2026.12.30.210" },
             { "6a4ffc06e2bcc7bd07b92d5991f2d342aaef4ecdc331c8683c3091e8a739290e", "valinet 2026.12.29.203 / 204" },
             { "cf5ee36a60fea472a02c20e0021b1a44917656a1086d25071b71a092aa6a95f2", "valinet 2026.12.28.182 to 2026.12.29.199" },
             { "ad636e1e6138929166e405f1b65bcbb466e305fc857e5e49aa8c8ebdc1938b30", "valinet 2026.12.26.166 to 2026.12.27.174" },

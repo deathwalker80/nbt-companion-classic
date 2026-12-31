@@ -39,6 +39,14 @@ namespace NbtClassic.Core
         public const int SshPort = 22;
         /// <summary>Port opened by the USB "UPDxxxxx.bin" method while the stick is in (Bimmerfest guide).</summary>
         public const int UsbSshPort = 31;
+        /// <summary>
+        /// SSH of the package itself (valinet/nbt-aacp since 2026.12.24.150, docs/REMOTE.md): switched on in the car, on the web
+        /// interface's port and with its login. BMW's own SSH can stay locked.
+        /// </summary>
+        public const int PackageSshPort = 8000;
+        /// <summary>After an answer without SSH (only the web interface is on) the automatic search leaves the port alone for a while.</summary>
+        private const int NoSshPauseSeconds = 60;
+        private static DateTime _noPackageSshUntil = DateTime.MinValue;
 
         private static bool _adapterErrorLogged;
 
@@ -271,7 +279,49 @@ namespace NbtClassic.Core
             return null;
         }
 
-        /// <summary>SSH to use: port 22 first (permanent), then 31 (USB stick in). Null if neither answers.</summary>
+        /// <summary>First address where port 8000 answers as SSH, or null. The port is open for a browser too, so the answer counts.</summary>
+        public static string? FindPackageSsh(string configured, int timeoutMs, out bool webOnly)
+        {
+            webOnly = false;
+            foreach (string h in Candidates(configured))
+            {
+                if (!PortOpen(h, PackageSshPort, timeoutMs))
+                {
+                    continue;
+                }
+                if (SpeaksSsh(h, PackageSshPort))
+                {
+                    return h;
+                }
+                webOnly = true;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Says what an SSH client says first and looks for the server's "SSH-". nbt_remote decides by the client's first bytes
+        /// and starts its SSH server only then, so waiting for the server's line would take longer.
+        /// </summary>
+        private static bool SpeaksSsh(string host, int port)
+        {
+            try
+            {
+                using var c = new TcpClient();
+                if (!c.ConnectAsync(host, port).Wait(3000))
+                {
+                    return false;
+                }
+                NetworkStream s = c.GetStream();
+                s.Write(System.Text.Encoding.ASCII.GetBytes("SSH-2.0-NBTCompanionClassic\r\n"));
+                return System.Text.Encoding.ASCII.GetString(ReadExact(s, 4, DateTime.UtcNow.AddSeconds(6))) == "SSH-";
+            }
+            catch (Exception ex) when (ex is System.IO.IOException || ex is SocketException || ex is AggregateException)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>SSH to use: port 22 first (permanent), then 31 (USB stick in), then 8000 (the package's own). Null if none answers.</summary>
         public static SshEndpoint? FindSsh(string configured, int timeoutMs)
         {
             string? h = FindPort(configured, SshPort, timeoutMs);
@@ -280,7 +330,20 @@ namespace NbtClassic.Core
                 return new SshEndpoint { Host = h, Port = SshPort };
             }
             h = FindPort(configured, UsbSshPort, timeoutMs);
-            return h != null ? new SshEndpoint { Host = h, Port = UsbSshPort } : null;
+            if (h != null)
+            {
+                return new SshEndpoint { Host = h, Port = UsbSshPort };
+            }
+            if (DateTime.UtcNow < _noPackageSshUntil)
+            {
+                return null;
+            }
+            h = FindPackageSsh(configured, timeoutMs, out bool webOnly);
+            if (webOnly)
+            {
+                _noPackageSshUntil = DateTime.UtcNow.AddSeconds(NoSshPauseSeconds);
+            }
+            return h != null ? new SshEndpoint { Host = h, Port = PackageSshPort } : null;
         }
     }
 }

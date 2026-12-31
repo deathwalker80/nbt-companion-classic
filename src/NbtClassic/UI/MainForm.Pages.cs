@@ -13,6 +13,10 @@ namespace NbtClassic.UI
         // connection
         private TextBox _tHost = null!;
         private TextBox _tPassword = null!;
+        private TextBox _tUser8000 = null!;
+        private TextBox _tPassword8000 = null!;
+        private string _user8000 = "admin";
+        private string _password8000 = "admin";
         private TextBox _connectInfo = null!;
         private string _password = "";
 
@@ -101,22 +105,32 @@ namespace NbtClassic.UI
             _tPassword.Width = 220;
             _tPassword.UseSystemPasswordChar = true;
             _tPassword.Text = _password.Length > 0 ? _password : Nbt.DefaultPassword;
+            _tUser8000 = Theme.TextBox();
+            _tUser8000.Width = 105;
+            _tUser8000.Text = _user8000;
+            _tPassword8000 = Theme.TextBox();
+            _tPassword8000.Width = 105;
+            _tPassword8000.UseSystemPasswordChar = true;
+            _tPassword8000.Text = _password8000;
             _connectInfo = Output();
 
             var form = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, BackColor = Theme.Panel };
             form.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             form.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             form.Controls.Add(FormLabel(L.T("Indirizzo della testata", "Head unit address")), 0, 0);
-            form.Controls.Add(Row(_tHost, Theme.Label(L.T("modificabile; porta 22, se chiusa la 31 (chiavetta)",
-                "editable; port 22, if closed port 31 (stick)"), Theme.Small, Theme.Dim)), 1, 0);
+            form.Controls.Add(Row(_tHost, Theme.Label(L.T("modificabile; porta 22, poi 31 (chiavetta), poi 8000",
+                "editable; port 22, then 31 (stick), then 8000"), Theme.Small, Theme.Dim)), 1, 0);
             form.Controls.Add(FormLabel(L.T("Password root", "root password")), 0, 1);
             form.Controls.Add(Row(_tPassword, Theme.Label(L.T("modificabile; mai salvata ne' scritta nei log",
                 "editable; never saved nor written to the logs"), Theme.Small, Theme.Dim)), 1, 1);
+            form.Controls.Add(FormLabel(L.T("Porta 8000: utente, password", "Port 8000: user, password")), 0, 2);
+            form.Controls.Add(Row(_tUser8000, _tPassword8000, Theme.Label(L.T("SSH del pacchetto (pagina 2); di serie admin / admin",
+                "the package's own SSH (page 2); default admin / admin"), Theme.Small, Theme.Dim)), 1, 2);
 
             Control content = Grid((form, 0), (Theme.Label(L.T("Esito", "Result"), Theme.Bold, Theme.Dim), 0), (_connectInfo, 100));
             return Page(null, Theme.Text, L.T("Collegamento", "Connection"),
-                L.T("Cavo ENET dall'OBD al PC, scheda di rete con indirizzo 169.254.x.x, quadro acceso. L'app trova l'auto (telaio), controlla le porte SSH 22 e 31, entra come root e legge che testata e' (NBT originale o NBT EVO), versione software, orologio e cosa c'e' installato. Col cavo inserito si collega da sola.",
-                    "ENET cable from the OBD port to the PC, network adapter with a 169.254.x.x address, ignition on. The app finds the car (VIN), checks SSH ports 22 and 31, logs in as root and reads which head unit it is (original NBT or NBT EVO), software version, clock and what is installed. With the cable in it connects by itself."),
+                L.T("Cavo ENET dall'OBD al PC, scheda di rete con indirizzo 169.254.x.x, quadro acceso. L'app trova l'auto (telaio), controlla le porte SSH 22, 31 e 8000, entra come root e legge che testata e' (NBT originale o NBT EVO), versione software, orologio e cosa c'e' installato. Col cavo inserito si collega da sola.",
+                    "ENET cable from the OBD port to the PC, network adapter with a 169.254.x.x address, ignition on. The app finds the car (VIN), checks SSH ports 22, 31 and 8000, logs in as root and reads which head unit it is (original NBT or NBT EVO), software version, clock and what is installed. With the cable in it connects by itself."),
                 content,
                 Act(L.T("Cerca la testata", "Find the head unit"), DoFind),
                 Act(L.T("Collega", "Connect"), DoConnect, true),
@@ -142,17 +156,25 @@ namespace NbtClassic.UI
             string h31 = DiagNet.FindPort(configured, DiagNet.UsbSshPort, 1500) ?? "";
             _port22 = h22.Length > 0;
             _port31 = h31.Length > 0;
-            string nbtHost = h22.Length > 0 ? h22 : h31.Length > 0 ? h31 : DiagNet.DefaultHost;
+            bool web8000 = false;
+            string h8000 = _port22 || _port31 ? "" : DiagNet.FindPackageSsh(configured, 1500, out web8000) ?? "";
+            _port8000 = h8000.Length > 0;
+            string state8000 = _port22 || _port31 ? L.T("non serve", "not needed") : _port8000 ? L.T("aperta (pacchetto)", "open (package)")
+                : web8000 ? L.T("solo interfaccia web, SSH non attivo (pagina 2)", "web interface only, SSH not on (page 2)") : L.T("chiusa", "closed");
+            string nbtHost = h22.Length > 0 ? h22 : h31.Length > 0 ? h31 : h8000.Length > 0 ? h8000 : DiagNet.DefaultHost;
             _disc = DiagNet.Discover(3000, nbtHost);
             Log.Write(_disc != null
                 ? L.T("Risposta HSFZ dal gateway ", "HSFZ answer from the gateway ") + _disc.Gateway + L.T(", telaio ", ", VIN ") + (_disc.Vin.Length > 0 ? _disc.Vin : "-")
                 : L.T("Nessuna risposta HSFZ sulla porta 6811 (quadro spento, cavo o scheda di rete?)", "No HSFZ answer on port 6811 (ignition off, cable or network adapter?)"));
-            Log.Write("SSH 22: " + (_port22 ? L.T("aperta su ", "open on ") + h22 : L.T("chiusa", "closed")) + "  |  SSH 31: " + (_port31 ? L.T("aperta su ", "open on ") + h31 : L.T("chiusa", "closed")));
-            SshEndpoint? ep = _port22 ? new SshEndpoint { Host = h22, Port = 22 } : _port31 ? new SshEndpoint { Host = h31, Port = 31 } : null;
+            Log.Write("SSH 22: " + (_port22 ? L.T("aperta su ", "open on ") + h22 : L.T("chiusa", "closed")) + "  |  SSH 31: " + (_port31 ? L.T("aperta su ", "open on ") + h31 : L.T("chiusa", "closed")) + "  |  SSH 8000: " + state8000);
+            SshEndpoint? ep = _port22 ? new SshEndpoint { Host = h22, Port = DiagNet.SshPort }
+                : _port31 ? new SshEndpoint { Host = h31, Port = DiagNet.UsbSshPort }
+                : _port8000 ? new SshEndpoint { Host = h8000, Port = DiagNet.PackageSshPort } : null;
             string text = L.T("Telaio: ", "VIN: ") + (_disc != null && _disc.Vin.Length > 0 ? _disc.Vin : "-") + "\r\n"
                 + L.T("Gateway HSFZ: ", "HSFZ gateway: ") + (_disc?.Gateway ?? "-") + "\r\n"
                 + "SSH 22: " + (_port22 ? L.T("aperta", "open") : L.T("chiusa", "closed")) + "\r\n"
                 + "SSH 31: " + (_port31 ? L.T("aperta (chiavetta inserita)", "open (stick in)") : L.T("chiusa", "closed")) + "\r\n"
+                + "SSH 8000: " + state8000 + "\r\n"
                 + (ep == null ? "\r\n" + CarCheck.Of(CarCheck.ReadAdapters(), _disc != null, false).Text() : "");
             Ui(() => _connectInfo.Text = text);
             Ui(() =>
@@ -179,6 +201,8 @@ namespace NbtClassic.UI
         {
             string configured = _tHost.Text.Trim();
             string pw = _tPassword.Text;
+            string user8000 = _tUser8000.Text.Trim();
+            string pw8000 = _tPassword8000.Text;
             if (!auto)
             {
                 _settings.Host = configured;
@@ -192,7 +216,9 @@ namespace NbtClassic.UI
                 _nbt = null;
                 try
                 {
-                    _nbt = Nbt.Connect(ep.Host, ep.Port, pw);
+                    _nbt = ep.Port == DiagNet.PackageSshPort
+                        ? Nbt.Connect(ep.Host, ep.Port, user8000, pw8000)
+                        : Nbt.Connect(ep.Host, ep.Port, "root", pw);
                 }
                 catch (StepException ex) when (ex.AuthRejected)
                 {
@@ -202,11 +228,14 @@ namespace NbtClassic.UI
                         " Automatic connection stopped: correct the password and press \"Connect\"."));
                 }
                 _password = pw;
+                _user8000 = user8000;
+                _password8000 = pw8000;
                 _unit = UnitInfo.Read(_nbt);
                 _installed = AaInstaller.ReadInstalled(_nbt);
                 _profile = _installed.Installed ? AaInstaller.ReadProfile(_nbt) : null;
                 string info = Ui(() => _connectInfo.Text)
-                    + L.T("Collegato come root a ", "Logged in as root on ") + ep + (ep.Port == DiagNet.UsbSshPort ? L.T(" (porta della chiavetta: vale finche' resta inserita)", " (stick port: works while it stays in)") : "") + "\r\n"
+                    + L.T("Collegato come root a ", "Logged in as root on ") + ep + (ep.Port == DiagNet.UsbSshPort ? L.T(" (porta della chiavetta: vale finche' resta inserita)", " (stick port: works while it stays in)")
+                        : ep.Port == DiagNet.PackageSshPort ? L.T(" (SSH del pacchetto, utente ", " (the package's SSH, user ") + _nbt.User + ")" : "") + "\r\n"
                     + L.T("Sistema: ", "System: ") + _unit.System + " " + _unit.Machine + "\r\n"
                     + L.T("Testata: ", "Head unit: ") + _unit.Family + "\r\n"
                     + L.T("Versione NBT: ", "NBT version: ") + (_unit.NbtVersion.Length > 0 ? _unit.NbtVersion : L.T("non nel log di sistema (dopo un riavvio c'e')", "not in the system log (it is there after a restart)")) + "\r\n"
@@ -256,6 +285,9 @@ namespace NbtClassic.UI
                 "In NBT Tool, prima scheda: FIND CAR, poi OPEN SSH. Appena la porta 22 risponde questa app si collega da sola. L'SSH resta aperto fino al riavvio della testata: non premere REBOOT NBT in NBT Tool prima di aver finito qui; dopo un riavvio, se serve ancora, si ripete. " +
                 "Android Auto / CarPlay una volta installato non ha bisogno dell'SSH. Secondo il suo autore e' provato su oltre 30 auto; con questa app non ancora.\n\n" +
                 "SE LA TESTATA HA UN BOOTLOADER (BTLD) DIVERSO DA " + EnetSshTool.Bootloader + ", NBT Tool blocca l'apertura: fermati. Lo sblocco e' fatto solo per quel bootloader. Per gli altri (visti: 00001ABA, e un'NBT senza navigatore con schermo da 6.5\") oggi non c'e' un modo sicuro: su quella senza navigatore non hanno funzionato ne' la chiavetta ne' un codice FC valido, gia' pagato. Non comprare codici FC e non forzare: la testata puo' restare morta. (kdrcoding/bmw-headunit-carplay #76 e #94)\n\n" +
+                "PACCHETTO DI VALINET GIA' INSTALLATO (per esempio con la sua chiavetta USB): l'SSH di BMW puo' restare chiuso. In auto: tieni premuto BACK, poi OPTION, Settings, System, Developer Options, spunta \"Enable SSH and SFTP on port 8000\". C'e' dalla 2026.12.24.150. " +
+                "L'app si collega da sola con utente e password della porta 8000 (pagina 1). Un proprietario di X5 F15 ci ha gia' usato i comandi e salvato la diagnostica con l'installer di valinet; con questa app non ancora provato in auto. " +
+                "Quell'SSH fa parte del pacchetto: se rimuovi il pacchetto sparisce. Cambia la password di serie dall'interfaccia web: chi e' sul Wi-Fi dell'auto e la conosce ha accesso completo. (valinet/nbt-aacp, docs/REMOTE.md e PR 551)\n\n" +
                 "VIA CON LA CHIAVETTA (SSH permanente). L'NBT di fabbrica non accetta l'SSH. Via documentata senza smontare la testata (guida \"Enable SSH\" di Bimmerfest, provata dal suo autore su NBT ID4 fino ai livelli 2018):\n" +
                 "1. Un file UPDxxxxx.bin generato da HU Tool (Patching -> NBT-SSH -> Generate). HU Tool e' un programma chiuso di terzi: l'app NON lo contiene e NON genera il file.\n" +
                 "2. \"Prepara chiavetta\": copia quel file su una chiavetta FAT32 vuota col nome UPD + 5 cifre (proposte: le ultime 5 del telaio) e lo rilegge.\n" +
@@ -271,6 +303,9 @@ namespace NbtClassic.UI
                 "In NBT Tool, first tab: FIND CAR, then OPEN SSH. As soon as port 22 answers this app connects by itself. SSH stays open until the head unit restarts: do not press REBOOT NBT in NBT Tool before you are done here; after a restart, if still needed, do it again. " +
                 "Once installed, Android Auto / CarPlay does not need SSH. According to its author it is tested on 30+ cars; with this app not yet.\n\n" +
                 "IF THE UNIT HAS A BOOTLOADER (BTLD) OTHER THAN " + EnetSshTool.Bootloader + ", NBT Tool blocks the opening: stop. The unlock is made for that bootloader only. For the others (seen: 00001ABA, and an NBT without navigation with the 6.5\" screen) there is no safe way today: on the one without navigation neither the stick nor a valid, paid FC code worked. Do not buy FC codes and do not force it: the head unit can end up dead. (kdrcoding/bmw-headunit-carplay #76 and #94)\n\n" +
+                "VALINET'S PACKAGE ALREADY INSTALLED (for example with its USB stick): BMW's own SSH can stay closed. In the car: hold BACK, then OPTION, Settings, System, Developer Options, tick \"Enable SSH and SFTP on port 8000\". It is there since 2026.12.24.150. " +
+                "The app connects by itself with the user and password of port 8000 (page 1). An X5 F15 owner has already run commands and saved the diagnostics through it with valinet's installer; not tried in a car with this app yet. " +
+                "That SSH is part of the package: it goes away when the package is removed. Change the default password in the web interface: whoever is on the car's Wi-Fi and knows it has full access. (valinet/nbt-aacp, docs/REMOTE.md and PR 551)\n\n" +
                 "WAY WITH THE USB STICK (permanent SSH). The stock NBT does not accept SSH. Documented way without opening the head unit (Bimmerfest \"Enable SSH\" guide, tested by its author on NBT ID4 up to 2018 levels):\n" +
                 "1. A file UPDxxxxx.bin made by HU Tool (Patching -> NBT-SSH -> Generate). HU Tool is a closed third-party program: the app does NOT contain it and does NOT make the file.\n" +
                 "2. \"Prepare stick\": copies that file to an empty FAT32 stick named UPD + 5 digits (proposed: the last 5 of the VIN) and reads it back.\n" +
@@ -739,7 +774,11 @@ namespace NbtClassic.UI
             }
             string now = _installed != null ? _installed.Summary() : L.T("non letto", "not read");
             string old = _unit != null ? EarlyWarning(_unit, rel.Tag.TrimStart('v')) : "";
-            if (!Confirm(old + L.T("Installo ", "Install ") + rel.Tag + (rel.Prerelease ? " (pre-release)" : "") + L.T(" sulla testata?\n\nOra: ", " on the head unit?\n\nNow: ") + now
+            string risk = AaPackage.RestartRisk(rel.Tag.TrimStart('v'))
+                ? L.T("ATTENZIONE: con la 2026.12.30.210 su una X3 F25 la testata si e' riavviata da sola per mancanza di memoria video (un caso). L'autore l'ha corretto nella 2026.12.31.215: installa quella.\n\n",
+                    "WARNING: with 2026.12.30.210 the head unit of an X3 F25 restarted by itself for lack of video memory (one case). The author fixed it in 2026.12.31.215: install that one.\n\n")
+                : "";
+            if (!Confirm(risk + old + L.T("Installo ", "Install ") + rel.Tag + (rel.Prerelease ? " (pre-release)" : "") + L.T(" sulla testata?\n\nOra: ", " on the head unit?\n\nNow: ") + now
                 + L.T("\n\nREMOTE_HMI deve essere codificato. TERMINAL_UI invece va lasciato com'e', anche se REMOTE_HMI e' ancora da codificare: non serve, e attivarlo ha lasciato lo schermo nero su piu' auto finche' non e' stata rimessa la vecchia codifica. "
                         + "Un proprietario, dopo averlo attivato con BimmerCode, e' rimasto con la testata ferma in modalita' flash: schermo nero, E-Sys e ISTA non si collegavano. A lui e' bastato \"Restore\" in BimmerCode.",
                     "\n\nREMOTE_HMI has to be coded. Leave TERMINAL_UI as it is, even if REMOTE_HMI still has to be coded: it is not needed, and switching it on left the screen black on several cars until the old coding was put back. "
@@ -769,6 +808,11 @@ namespace NbtClassic.UI
                 _installed = AaInstaller.ReadInstalled(_nbt!);
                 if (AaInstaller.NeedsUninstallFirst(_installed, pkg))
                 {
+                    if (_nbt!.Port == DiagNet.PackageSshPort)
+                    {
+                        throw new StepException(L.T("Sei collegato con l'SSH del pacchetto (porta 8000). Per passare a questa versione va prima rimosso il pacchetto, e con lui sparisce il collegamento: dopo non si potrebbe piu' installare niente. Niente e' stato scritto. Apri prima l'SSH di BMW (pagina 2), poi ripeti.",
+                            "You are connected through the package's own SSH (port 8000). This version needs the package removed first, and the connection goes away with it: nothing could be installed afterwards. Nothing was written. Open BMW's SSH first (page 2), then repeat."));
+                    }
                     UninstallFirst(pkg, gateway);
                     return;
                 }
@@ -929,7 +973,11 @@ namespace NbtClassic.UI
                 return;
             }
             AaSlot to = _installed.OtherSlot;
-            if (!TryGateway(out string gateway) || !Confirm(_installed.SlotSummary() + L.T("\n\nUso lo slot ", "\n\nUse slot ") + to.Name + " (" + to.Version
+            string lose = _nbt != null && _nbt.Port == DiagNet.PackageSshPort && AaPackage.CompareVersions(to.Version, AaPackage.OldestValinet) < 0
+                ? L.T("ATTENZIONE: sei collegato con l'SSH del pacchetto (porta 8000) e la versione nell'altro slot non ce l'ha. Dopo il riavvio serve l'SSH di BMW (pagina 2).\n\n",
+                    "WARNING: you are connected through the package's own SSH (port 8000) and the version in the other slot does not have it. After the restart BMW's SSH is needed (page 2).\n\n")
+                : "";
+            if (!TryGateway(out string gateway) || !Confirm(lose + _installed.SlotSummary() + L.T("\n\nUso lo slot ", "\n\nUse slot ") + to.Name + " (" + to.Version
                 + L.T(") dal prossimo riavvio? Le impostazioni sono comuni ai due slot e restano.", ") from the next restart? The settings are shared by the two slots and stay.")))
             {
                 return;
@@ -1086,9 +1134,18 @@ namespace NbtClassic.UI
             }
         }
 
+        /// <summary>Connected through the package's own SSH: without the package there is no connection any more.</summary>
+        private string Lose8000()
+        {
+            return _nbt != null && _nbt.Port == DiagNet.PackageSshPort
+                ? L.T("ATTENZIONE: sei collegato con l'SSH del pacchetto (porta 8000), che sparisce insieme a lui. Dopo, per reinstallare serve l'SSH di BMW (pagina 2) o la chiavetta USB di valinet.\n\n",
+                    "WARNING: you are connected through the package's own SSH (port 8000), which goes away with it. Installing again then needs BMW's SSH (page 2) or valinet's USB stick.\n\n")
+                : "";
+        }
+
         private void DoUninstall()
         {
-            if (!Confirm(L.T("Tolgo Android Auto / CarPlay dalla testata? Ferma il servizio e cancella le cartelle del pacchetto (NbtAndroidAutoRT, NbtAndroidAutoUpdate e Plugins/NbtAndroidAuto), nient'altro.",
+            if (!Confirm(Lose8000() + L.T("Tolgo Android Auto / CarPlay dalla testata? Ferma il servizio e cancella le cartelle del pacchetto (NbtAndroidAutoRT, NbtAndroidAutoUpdate e Plugins/NbtAndroidAuto), nient'altro.",
                 "Remove Android Auto / CarPlay from the head unit? It stops the service and deletes the package folders (NbtAndroidAutoRT, NbtAndroidAutoUpdate and Plugins/NbtAndroidAuto), nothing else.")))
             {
                 return;
@@ -1277,8 +1334,9 @@ namespace NbtClassic.UI
             {
                 _lPorts.Text = "SSH 22: " + (_port22 ? L.T("aperta", "open") : L.T("chiusa", "closed"))
                     + "   |   SSH 31: " + (_port31 ? L.T("aperta (chiavetta inserita)", "open (stick in)") : L.T("chiusa", "closed"))
+                    + (_port8000 ? L.T("   |   SSH 8000: aperta (pacchetto)", "   |   SSH 8000: open (package)") : "")
                     + (_nbt != null && _nbt.Connected ? L.T("   |   collegato sulla ", "   |   connected on port ") + _nbt.Port : "");
-                _lPorts.ForeColor = _port22 ? Theme.Good : _port31 ? Theme.Warn : Theme.Dim;
+                _lPorts.ForeColor = _port22 ? Theme.Good : _port31 || _port8000 ? Theme.Warn : Theme.Dim;
             }
             if (_lInstalled != null && !_lInstalled.IsDisposed)
             {

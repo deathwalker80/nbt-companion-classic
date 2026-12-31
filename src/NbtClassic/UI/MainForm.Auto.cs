@@ -41,7 +41,7 @@ namespace NbtClassic.UI
                 return;
             }
             // the user is writing the address or the password: wait
-            if (_tHost == null || _tPassword == null || _tHost.Focused || _tPassword.Focused || _tPassword.Text.Length == 0)
+            if (_tHost == null || _tPassword == null || LoginFocused() || _tPassword.Text.Length == 0)
             {
                 return;
             }
@@ -64,6 +64,12 @@ namespace NbtClassic.UI
             });
         }
 
+        /// <summary>The user is writing in one of the fields of page 1.</summary>
+        private bool LoginFocused()
+        {
+            return _tHost.Focused || _tPassword.Focused || _tUser8000.Focused || _tPassword8000.Focused;
+        }
+
         private void AutoProbe(string configured)
         {
             List<IPAddress> ll = DiagNet.LinkLocalAddresses();
@@ -78,6 +84,7 @@ namespace NbtClassic.UI
                     _disc = null;
                     _port22 = false;
                     _port31 = false;
+                    _port8000 = false;
                     RefreshState();
                 }
                 return;
@@ -100,14 +107,14 @@ namespace NbtClassic.UI
                 if (!_autoClosedLogged)
                 {
                     _autoClosedLogged = true;
-                    Log.Write(L.T("Collegamento automatico: porte SSH 22 e 31 chiuse (vedi la pagina 2); continuo a controllare", "Automatic connection: SSH ports 22 and 31 closed (see page 2); still checking"));
+                    Log.Write(L.T("Collegamento automatico: porte SSH 22, 31 e 8000 chiuse (vedi la pagina 2); continuo a controllare", "Automatic connection: SSH ports 22, 31 and 8000 closed (see page 2); still checking"));
                 }
                 return;
             }
             _autoClosedLogged = false;
             BeginInvoke(new Action(() =>
             {
-                if (_autoOff || _busy || (_nbt != null && _nbt.Connected) || _tHost.Focused || _tPassword.Focused)
+                if (_autoOff || _busy || (_nbt != null && _nbt.Connected) || LoginFocused())
                 {
                     return;
                 }

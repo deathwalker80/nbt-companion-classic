@@ -56,19 +56,26 @@ namespace NbtClassic.Core
 
         public string Host { get; }
         public int Port { get; }
+        /// <summary>Login name: root, or the web interface's user on port 8000 (it has root's rights there).</summary>
+        public string User { get; }
 
-        private Nbt(string host, int port, SshClient client)
+        private Nbt(string host, int port, string user, SshClient client)
         {
             Host = host;
             Port = port;
+            User = user;
             _client = client;
         }
 
-        public static Nbt Connect(string host, int port, string password)
+        public static Nbt Connect(string host, int port, string user, string password)
         {
-            Log.AddSecret(password);
-            var pwd = new PasswordAuthenticationMethod("root", password);
-            var kbd = new KeyboardInteractiveAuthenticationMethod("root");
+            if (password != user)
+            {
+                // "admin" / "admin" is public, and hiding that word would only spoil the log
+                Log.AddSecret(password);
+            }
+            var pwd = new PasswordAuthenticationMethod(user, password);
+            var kbd = new KeyboardInteractiveAuthenticationMethod(user);
             kbd.AuthenticationPrompt += (s, e) =>
             {
                 foreach (AuthenticationPrompt p in e.Prompts)
@@ -76,7 +83,7 @@ namespace NbtClassic.Core
                     p.Response = password;
                 }
             };
-            var info = new ConnectionInfo(host, port, "root", pwd, kbd)
+            var info = new ConnectionInfo(host, port, user, pwd, kbd)
             {
                 Timeout = TimeSpan.FromSeconds(20),
             };
@@ -98,7 +105,10 @@ namespace NbtClassic.Core
             catch (SshAuthenticationException)
             {
                 client.Dispose();
-                throw new StepException(L.T("Password SSH rifiutata dalla testata.", "SSH password rejected by the head unit."), true);
+                throw new StepException(port == DiagNet.PackageSshPort
+                    ? L.T("Utente o password della porta 8000 rifiutati dalla testata (sono quelli dell'interfaccia web, di serie admin / admin).",
+                        "User or password of port 8000 rejected by the head unit (they are the web interface's, admin / admin by default).")
+                    : L.T("Password SSH rifiutata dalla testata.", "SSH password rejected by the head unit."), true);
             }
             catch (Exception ex)
             {
@@ -107,7 +117,7 @@ namespace NbtClassic.Core
             }
             Log.Write(L.T("SSH: collegato a ", "SSH: connected to ") + host + ":" + port + " (" + client.ConnectionInfo.CurrentServerEncryption + ", "
                 + client.ConnectionInfo.CurrentServerHmacAlgorithm + ", " + client.ConnectionInfo.CurrentHostKeyAlgorithm + ")");
-            return new Nbt(host, port, client);
+            return new Nbt(host, port, user, client);
         }
 
         public bool Connected

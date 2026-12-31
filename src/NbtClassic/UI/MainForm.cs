@@ -24,6 +24,7 @@ namespace NbtClassic.UI
         private List<GhRelease> _releases = new List<GhRelease>();
         private bool _port22;
         private bool _port31;
+        private bool _port8000;
         private bool _busy;
 
         private readonly List<Button> _actions = new List<Button>();
@@ -433,15 +434,16 @@ namespace NbtClassic.UI
             if (linked)
             {
                 _stSsh.Text = "SSH: " + L.T("collegato a ", "connected to ") + _nbt!.Host + ":" + _nbt.Port
-                    + (_nbt.Port == DiagNet.UsbSshPort ? L.T(" (chiavetta)", " (stick)") : "");
+                    + (_nbt.Port == DiagNet.UsbSshPort ? L.T(" (chiavetta)", " (stick)") : _nbt.Port == DiagNet.PackageSshPort ? L.T(" (pacchetto)", " (package)") : "");
                 _stSsh.ForeColor = _nbt.Port == DiagNet.SshPort ? Theme.Good : Theme.Warn;
             }
             else
             {
                 _stSsh.Text = "SSH: " + (_port22 ? L.T("22 aperta, non collegato", "22 open, not connected")
                     : _port31 ? L.T("solo 31 (chiavetta), non collegato", "31 only (stick), not connected")
+                    : _port8000 ? L.T("8000 aperta (pacchetto), non collegato", "8000 open (package), not connected")
                     : L.T("chiuso o non verificato", "closed or not checked"));
-                _stSsh.ForeColor = _port22 ? Theme.Good : _port31 ? Theme.Warn : Theme.Dim;
+                _stSsh.ForeColor = _port22 ? Theme.Good : _port31 || _port8000 ? Theme.Warn : Theme.Dim;
             }
             _stAa.Text = "Android Auto: " + (_installed != null ? _installed.Summary() : L.T("non letto", "not read"));
             _stAa.ForeColor = _installed != null && _installed.Installed ? Theme.Good : Theme.Dim;
