@@ -24,7 +24,6 @@ namespace NbtClassic.UI
         private Label _lPorts = null!;
         private Label _lOnline = null!;
         private ComboBox _cbDrive = null!;
-        private ComboBox _cbEmergency = null!;
         private TextBox _tBin = null!;
         private TextBox _tNumber = null!;
 
@@ -449,42 +448,19 @@ namespace NbtClassic.UI
             });
         }
 
-        /// <summary>The sticks in the two lists (SSH page and emergency stick).</summary>
+        /// <summary>The sticks in the list of the SSH page.</summary>
         private void FillDrives()
         {
-            List<SshUnlock.StickDrive> drives = SshUnlock.RemovableDrives();
-            foreach (ComboBox? list in new[] { _cbDrive, _cbEmergency })
-            {
-                if (list == null || list.IsDisposed)
-                {
-                    continue;
-                }
-                list.Items.Clear();
-                list.Items.AddRange(drives.ToArray<object>());
-                if (list.Items.Count > 0)
-                {
-                    list.SelectedIndex = 0;
-                }
-            }
-        }
-
-        private void DoEmergencyStick()
-        {
-            if (!(_cbEmergency.SelectedItem is SshUnlock.StickDrive drive))
-            {
-                Warn(L.T("Nessuna chiavetta: inseriscila e premi \"Aggiorna\".", "No stick: plug it in and press \"Refresh\"."));
-                return;
-            }
-            if (!Confirm(L.T("Scrivo ", "Write ") + SshUnlock.EmergencyFile + L.T(" sulla chiavetta ", " to the stick ") + drive
-                + L.T("?\n\nQuello che c'e' gia' sulla chiavetta resta.", "?\n\nWhat is already on the stick stays.")))
+            if (_cbDrive == null || _cbDrive.IsDisposed)
             {
                 return;
             }
-            RunTask(L.T("Chiavetta d'emergenza", "Emergency stick"), () =>
+            _cbDrive.Items.Clear();
+            _cbDrive.Items.AddRange(SshUnlock.RemovableDrives().ToArray<object>());
+            if (_cbDrive.Items.Count > 0)
             {
-                string file = SshUnlock.PrepareEmergencyStick(drive);
-                Ui(() => _lDiag.Text = L.T("Chiavetta d'emergenza pronta: ", "Emergency stick ready: ") + file);
-            }, false);
+                _cbDrive.SelectedIndex = 0;
+            }
         }
 
         private void DoCheckPorts()
@@ -780,9 +756,9 @@ namespace NbtClassic.UI
                 : "";
             if (!Confirm(risk + old + L.T("Installo ", "Install ") + rel.Tag + (rel.Prerelease ? " (pre-release)" : "") + L.T(" sulla testata?\n\nOra: ", " on the head unit?\n\nNow: ") + now
                 + L.T("\n\nREMOTE_HMI deve essere codificato. TERMINAL_UI invece va lasciato com'e', anche se REMOTE_HMI e' ancora da codificare: non serve, e attivarlo ha lasciato lo schermo nero su piu' auto finche' non e' stata rimessa la vecchia codifica. "
-                        + "Un proprietario, dopo averlo attivato con BimmerCode, e' rimasto con la testata ferma in modalita' flash: schermo nero, E-Sys e ISTA non si collegavano. A lui e' bastato \"Restore\" in BimmerCode.",
+                        + "Un proprietario, dopo averlo attivato con BimmerCode, e' rimasto con la testata ferma in modalita' flash: schermo nero, E-Sys e ISTA non si collegavano. A lui e' bastato \"Restore\" in BimmerCode. Prima di cambiare la codifica salvane una copia: un proprietario di X3 F25 rimasto senza nessun suono in auto ha risolto ripristinando quella di BimmerCode.",
                     "\n\nREMOTE_HMI has to be coded. Leave TERMINAL_UI as it is, even if REMOTE_HMI still has to be coded: it is not needed, and switching it on left the screen black on several cars until the old coding was put back. "
-                        + "One owner, after switching it on with BimmerCode, was left with the head unit stuck in flash mode: black screen, E-Sys and ISTA could not connect. For that owner \"Restore\" in BimmerCode was enough.")
+                        + "One owner, after switching it on with BimmerCode, was left with the head unit stuck in flash mode: black screen, E-Sys and ISTA could not connect. For that owner \"Restore\" in BimmerCode was enough. Save a copy of the coding before changing it: an X3 F25 owner left without any sound in the car solved it by restoring the BimmerCode one.")
                 + L.T("\n\nSoftware di terzi (" + rel.Repo + "). Scrive solo nelle cartelle del pacchetto; si toglie con \"Rimuovi\".",
                     "\n\nThird-party software (" + rel.Repo + "). It writes only in the package folders; \"Uninstall\" removes it.")))
             {
@@ -1289,22 +1265,14 @@ namespace NbtClassic.UI
             var what = Note(L.T(
                 "Due zip con gli stessi file: \"complete\" con tutto, da mandare in privato, e \"public\" senza telaio, numeri di telefono, nomi, vie, reti Wi-Fi e posizioni, da allegare in pubblico (toglie solo i tipi noti, elencati in privacy.txt: dagli un'occhiata prima di pubblicarlo). Contengono: versioni e orologio della testata (versions.txt), i log del pacchetto (logs, logs.prev, snapshots di NbtAndroidAutoRT), i log in /fs/ram3 (tutte le sessioni dall'accensione, switch.log), i rapporti di blocco e riavvio della testata (/var/dump), l'ultimo blocco grafico, l'uso della CPU (cpu.txt), gateway, versioni dei due slot, vid.dpi, sessions.log, il log di sistema, le tabelle multimediali dell'auto (media.txt: servono agli autori per la musica muta), un riepilogo (uname, cartelle, processi) e il log completo di questa app. Se il collegamento cade restano i file raccolti fino a quel momento. Sulla testata legge soltanto.",
                 "Two zips with the same files: \"complete\" with everything, to send privately, and \"public\" without VIN, telephone numbers, names, streets, Wi-Fi networks and positions, to attach in public (only known kinds are removed, listed in privacy.txt: look through it before posting). They hold: versions and clock of the head unit (versions.txt), the package logs (logs, logs.prev, snapshots of NbtAndroidAutoRT), the logs in /fs/ram3 (every session since the start, switch.log), the head unit's crash and restart reports (/var/dump), the last graphics freeze, the CPU use (cpu.txt), gateway, versions of the two slots, vid.dpi, sessions.log, the system log, the car's media tables (media.txt: the authors need them for silent music), an overview (uname, folders, processes) and the complete log of this app. If the connection drops, the files collected until then are kept. It only reads on the head unit."));
-            _cbEmergency = Theme.Combo();
-            _cbEmergency.Width = 260;
-            var refresh = Theme.Button(L.T("Aggiorna", "Refresh"));
-            refresh.Click += (s, e) => FillDrives();
-            var prepare = Theme.Button(L.T("Prepara chiavetta d'emergenza", "Prepare emergency stick"));
-            prepare.Click += (s, e) => DoEmergencyStick();
-            _actions.Add(prepare);
-            FillDrives();
-            var stickNote = Note(L.T(
-                "Per quando la testata si riavvia di continuo o iDrive non parte bene dopo l'installazione. Spegne Android Auto / CarPlay senza PC e senza SSH: l'app scrive il file " + SshUnlock.EmergencyFile + " su una chiavetta FAT32 (il resto della chiavetta non viene toccato). "
-                    + "In auto: scollega il telefono, metti la chiavetta nella USB e riavvia la testata. Finche' la chiavetta e' inserita il pacchetto non parte; toglila e riavvia, e tutto torna come prima. Vale dalla 2026.12.14. "
-                    + "Funzione dei due pacchetti: gli autori non l'hanno ancora provata in auto, noi nemmeno. Preparala prima di installare.",
-                "For when the head unit keeps restarting or iDrive does not come up properly after installing. It switches Android Auto / CarPlay off without a PC and without SSH: the app writes the file " + SshUnlock.EmergencyFile + " to a FAT32 stick (nothing else on the stick is touched). "
-                    + "In the car: unplug the phone, put the stick in the USB port and restart the head unit. While the stick is in, the package does not start; take it out and restart, and everything is as before. Since 2026.12.14. "
-                    + "A function of both packages: their authors have not tried it in a car yet, nor have we. Prepare it before installing."));
-            Control content = Grid((what, 0), (_lDiag, 0), (Section(L.T("Chiavetta d'emergenza", "Emergency stick")), 0), (stickNote, 0), (Row(_cbEmergency, refresh, prepare), 0), (new Panel(), 100));
+            var loopNote = Note(L.T(
+                "1. Lasciala riavviare. Dalla 2026.12.14 una versione nuova che blocca la testata nei suoi primi 2 minuti non viene piu' avviata: al riavvio dopo parte quella dell'altro slot, o nessuna se e' l'unica.\r\n"
+                    + "2. Se continua, collega il cavo ENET: appena l'app si collega, \"Rimuovi\" a pagina 3. Serve l'SSH (pagina 2).\r\n"
+                    + "La chiavetta con disable_aacp.txt, preparata dalle versioni 1.1.5 - 1.1.10 di questa app, NON funziona: quando il pacchetto cerca il file l'auto non ha ancora montato la chiavetta (valinet/nbt-aacp, discussione 371). Non contarci.",
+                "1. Let it restart. Since 2026.12.14 a new version that crashes the head unit in its first 2 minutes is not started again: the next start uses the one in the other slot, or none if it is the only one.\r\n"
+                    + "2. If it goes on, connect the ENET cable: as soon as the app is connected, \"Uninstall\" on page 3. It needs SSH (page 2).\r\n"
+                    + "The stick with disable_aacp.txt, prepared by versions 1.1.5 - 1.1.10 of this app, does NOT work: when the package looks for the file the car has not mounted the stick yet (valinet/nbt-aacp, discussion 371). Do not rely on it."));
+            Control content = Grid((what, 0), (_lDiag, 0), (Section(L.T("Se la testata si riavvia di continuo", "If the head unit keeps restarting")), 0), (loopNote, 0), (new Panel(), 100));
             return Page(null, Theme.Text, L.T("Diagnostica", "Diagnostics"),
                 L.T("Zip per le segnalazioni (a valinet o JayJay3071 per il pacchetto, a DeathWalkeR per l'app).", "Zips for reports (to valinet or JayJay3071 for the package, to DeathWalkeR for the app)."),
                 content,

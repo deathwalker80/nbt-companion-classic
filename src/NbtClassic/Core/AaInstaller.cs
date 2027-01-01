@@ -87,8 +87,8 @@ namespace NbtClassic.Core
                         + "Gia' riavviata da piu' di 2 minuti: manca la codifica, REMOTE_HMI = aktiv in HU_NBT (3000 HMI) con E-Sys o BimmerCode; se non basta, opzione 6NR nel FA e ricodifica di HU_NBT.",
                     "iDrive has not loaded the package since the head unit started. Just installed: restart the head unit. "
                         + "Restarted more than 2 minutes ago: the coding is missing, REMOTE_HMI = aktiv in HU_NBT (3000 HMI) with E-Sys or BimmerCode; if that is not enough, option 6NR in the FA and code HU_NBT again."),
-                PluginLoad.SwitchedOff => L.T("Il pacchetto e' spento: c'e' la chiavetta d'emergenza (disable_aacp.txt) o il file \"disabled\". Togli la chiavetta e riavvia, oppure installa di nuovo.",
-                    "The package is switched off: the emergency stick (disable_aacp.txt) or the file \"disabled\" is there. Take the stick out and restart, or install again."),
+                PluginLoad.SwitchedOff => L.T("Il pacchetto e' spento: c'e' il file \"disabled\" o una chiavetta con disable_aacp.txt. Togli la chiavetta, se c'e', e riavvia; se resta spento installa di nuovo.",
+                    "The package is switched off: the file \"disabled\" or a stick with disable_aacp.txt is there. Take the stick out, if there is one, and restart; if it stays off install again."),
                 PluginLoad.NoGoodSlot => L.T("Nessuna versione e' partita: il primo avvio e' stato interrotto. Installala di nuovo e lascia il quadro acceso 2 minuti dopo il riavvio.",
                     "No version was started: the first start was cut short. Install it again and leave the ignition on for 2 minutes after the restart."),
                 _ => "",

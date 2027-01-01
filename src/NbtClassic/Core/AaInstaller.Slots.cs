@@ -41,7 +41,7 @@ namespace NbtClassic.Core
         NotLoaded,
         Running,
 
-        /// <summary>Switched off by the stick with disable_aacp.txt or by the file "disabled".</summary>
+        /// <summary>Switched off by the file "disabled" (or a stick with disable_aacp.txt, which the car mounts too late to count on).</summary>
         SwitchedOff,
 
         /// <summary>Both slots empty or rejected.</summary>
